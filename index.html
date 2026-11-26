@@ -1,359 +1,263 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<title>VectorDB — HNSW + RAG</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@300;400;500;600&display=swap" rel="stylesheet">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Singularity · Vector workspace</title>
 <style>
 :root {
-  --bg:     #07070f;
-  --card:   #0c0c18;
-  --border: #151528;
-  --cs:     #00d9ff;
-  --math:   #b388ff;
-  --food:   #ffb74d;
-  --sports: #69f0ae;
-  --accent: #6c63ff;
-  --text:   #cdd6f4;
-  --muted:  #4a4a6a;
-  --red:    #f38ba8;
-  --green:  #a6e3a1;
+  color-scheme: dark;
+  --bg:#101211; --panel:#191c19; --field:#111411; --border:#373c35; --text:#f1f4eb;
+  --muted:#a3aca0; --accent:#c4f785; --green:#91dbb2; --red:#ffad9e;
+  --cs:#b8ee79; --math:#ab9cf6; --food:#ffac79; --sports:#75cbd3; --doc:#e3a5d2;
+  --mono:"IBM Plex Mono",Consolas,monospace;
 }
-* { box-sizing: border-box; margin: 0; padding: 0; }
-body {
-  background: var(--bg); color: var(--text);
-  font-family: 'Fira Code', 'Courier New', monospace;
-  height: 100vh; overflow: hidden;
-  display: flex; flex-direction: column;
+* { box-sizing:border-box }
+body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 Inter,"Segoe UI",sans-serif }
+h1,h2,h3,p { margin:0 }
+h1,h2,h3,.brand { font-family:"Instrument Sans","Segoe UI",sans-serif }
+h1 { font-size:clamp(34px,4vw,54px); font-weight:530; letter-spacing:-.055em; line-height:1.05 }
+h2 { font-size:20px; line-height:1.25; font-weight:550; letter-spacing:-.035em }
+h3 { font-size:15px; font-weight:600 }
+button,input,select,textarea { font:inherit }
+button,summary { cursor:pointer }
+button { border:1px solid var(--border); color:var(--text); background:transparent; border-radius:7px; padding:9px 14px; font-weight:550 }
+button:hover,summary:hover { color:var(--accent) }
+button:disabled { opacity:.6; cursor:wait }
+:focus-visible { outline:2px solid var(--accent); outline-offset:3px }
+.top { border-bottom:1px solid var(--border); background:#141714 }
+.wrap { width:min(1440px,100%); margin:auto; padding-inline:clamp(16px,4.5vw,72px) }
+.top .wrap { min-height:72px; display:flex; align-items:center; gap:clamp(20px,5vw,80px) }
+.brand { display:flex; align-items:center; gap:12px; font-size:23px; letter-spacing:-.06em; font-weight:650 }
+.mark { display:inline-block; width:29px; height:29px; border:2px solid var(--accent); border-radius:50%; position:relative; transform:rotate(-32deg) }
+.mark::before,.mark::after { content:""; position:absolute; border:1.6px solid var(--accent); border-radius:50%; inset:3px -4px }
+.mark::after { inset:-4px 7px }
+nav { display:flex; gap:4px }
+nav button { border:0; color:var(--muted); font-size:14px }
+nav .on { background:#30362c; color:var(--accent) }
+#ollamaBadge { margin-left:auto; color:var(--muted); white-space:nowrap; font:12px var(--mono) }
+#ollamaBadge::before { content:""; display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:8px; background:currentColor }
+#ollamaBadge.ok { color:var(--green) }
+#ollamaBadge.err { color:#e8b383 }
+main { padding-block:clamp(25px,3.2vw,49px) 65px }
+.intro { display:flex; justify-content:space-between; align-items:flex-end; gap:22px; margin-bottom:26px }
+.intro p { margin-top:9px; color:var(--muted) }
+.stats { display:flex; gap:26px; padding-bottom:3px }
+.stats div { border-left:1px solid var(--border); padding-left:18px }
+.stats strong { font:24px var(--mono); display:block }
+.stats small,.tag,.eyelabel { font:11px/1.5 var(--mono); letter-spacing:.06em; color:var(--muted); text-transform:uppercase }
+.tab-content { display:none }
+.tab-content.on { display:block }
+.grid { display:grid; grid-template-columns:minmax(0,1.8fr) minmax(305px,1fr); gap:18px; align-items:start }
+.grid + .grid { margin-top:18px }
+.card { min-width:0; background:var(--panel); border:1px solid var(--border); border-radius:14px; overflow:hidden }
+.pad,.card-head { padding:clamp(18px,1.8vw,28px) }
+.card-head { display:flex; align-items:center; justify-content:space-between; gap:14px }
+.card-head .tag { border:1px solid var(--border); border-radius:4px; padding:3px 7px }
+.map-controls { display:flex; align-items:center; gap:12px }
+.map-controls label { margin:0; font-size:12px; color:var(--muted); cursor:pointer }
+.map-controls input { accent-color:var(--accent); vertical-align:middle }
+.plot { height:clamp(292px,27vw,415px); position:relative; background:radial-gradient(ellipse at 50% 55%,#1b241e,#101612 80%); border-block:1px solid var(--border) }
+#scatter { width:100%; height:100%; display:block }
+.legend { display:flex; flex-wrap:wrap; align-items:center; gap:9px 18px; padding:15px 22px; font-size:12px; color:#c1c9bd }
+.legend span { display:inline-flex; align-items:center; gap:7px }
+.legend i { display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--dot) }
+.stack,.doc-list,.results,.chat-history,.bench,.layers { display:grid; gap:14px }
+.form { display:grid; gap:18px }
+label,.label { display:block; font-size:13px; font-weight:600; margin-bottom:7px; color:#d2d9cd }
+input[type=text],select,textarea { display:block; width:100%; padding:10px 12px; border:1px solid #484d44; border-radius:7px; background:var(--field); color:var(--text); min-width:0 }
+textarea { min-height:125px; resize:vertical }
+input::placeholder,textarea::placeholder { color:#939b90 }
+input[type=range] { width:100%; accent-color:var(--accent); margin:0; cursor:pointer }
+.slider-label { display:flex; justify-content:space-between; align-items:center }
+output { color:var(--accent); font-family:var(--mono) }
+.algo-row { display:flex; border:1px solid var(--border); border-radius:8px; background:var(--field); padding:3px; gap:3px }
+.algo-btn { flex:1; padding:7px 3px; border:0; font-size:12px; color:var(--muted) }
+.algo-btn.on { background:#343e2e; color:var(--accent) }
+.primary { display:flex; align-items:center; justify-content:center; gap:10px; background:var(--accent); color:#18220f; border-color:var(--accent); min-height:43px }
+.primary:hover { background:#d4ffa0; color:#18220f }
+.secondary { font-size:13px }
+.actions { display:flex; flex-wrap:wrap; gap:9px }
+.feedback,.hint,.lat-sub,.dcard-preview,.dcard-words { color:var(--muted); font-size:13px }
+.feedback:empty { display:none }
+.empty { border:1px dashed var(--border); border-radius:8px; color:var(--muted); padding:21px; font-size:14px }
+.title-row,.rfoot,.blabel,.dcard-foot { display:flex; align-items:center; justify-content:space-between; gap:10px }
+.title-row { margin-bottom:18px }
+.lat-big { color:var(--accent); font:16px var(--mono) }
+.lat-sub { margin-bottom:12px }
+.results,.doc-list { gap:8px }
+.rcard,.dcard,.chat-a,.chat-q { padding:13px 16px; background:var(--field); border:1px solid var(--border); border-radius:9px; overflow-wrap:anywhere }
+.rrank,.chat-a-label,.chat-ctx-label { color:var(--muted); font:11px var(--mono); letter-spacing:.05em }
+.rmeta,.dcard-title { margin:4px 0 9px; font-weight:550 }
+.rcat,.rdist,.brow,.lrow { font:12px var(--mono) }
+.rcat { padding:2px 7px; border-radius:4px }
+.rdist { margin-left:auto; color:var(--muted) }
+.del { padding:3px 9px; color:var(--muted) }
+.del:hover { color:var(--red) }
+#vecCvs { width:100%; display:block; height:76px }
+.layers,.bench { gap:9px }
+.lrow { display:flex; align-items:center; gap:9px }
+.lcount { min-width:95px; text-align:right; color:var(--muted) }
+.ltrack,.btrack { background:#30362f; border-radius:10px; overflow:hidden; height:5px; flex:1 }
+.btrack { margin-top:6px }
+.lfill,.bfill { background:var(--accent); height:100% }
+details.tools { border-top:1px solid var(--border); padding:14px 22px }
+summary { font-weight:550; font-size:14px }
+details .form,details .layers { margin-top:15px }
+.ollama-status,.chat-ctx { border-top:1px solid var(--border); padding-top:15px; color:var(--muted); font-size:13px }
+.chat-q { background:#283021 }
+.chat-a-text,.ctx-expand { white-space:pre-wrap }
+.chat-a-text { margin-block:10px }
+.ctx-expand { display:none; margin-block:6px }
+.ctx-chip { display:inline-block; width:auto; margin:6px 4px 0 0; padding:5px 8px; color:var(--accent); font-size:12px }
+.thinking { font-size:14px; color:var(--muted) }
+#tip { position:fixed; display:none; z-index:5; max-width:220px; pointer-events:none; font-size:12px; padding:9px 12px; background:#242b23; border:1px solid #617057; border-radius:6px }
+@media(max-width:880px) {
+ .grid { grid-template-columns:minmax(0,1.35fr) minmax(285px,1fr) }
+ .wrap { padding-inline:20px }
+ .stats { gap:14px }
 }
-
-/* ── HEADER ── */
-header {
-  background: var(--card); border-bottom: 1px solid var(--border);
-  padding: 10px 20px; display: flex; align-items: center; gap: 12px; flex-shrink: 0;
+@media(max-width:700px) {
+ .grid { grid-template-columns:minmax(0,1fr); gap:14px }
+ .top .wrap { flex-wrap:wrap; justify-content:space-between; padding-top:12px; gap:9px }
+ nav { order:3; width:100%; padding-bottom:9px }
+ nav button { flex:1 }
+ .stats { gap:10px }
+ .stats div { padding-left:9px }
+ .stats strong { font-size:19px }
+ .intro { flex-wrap:wrap; align-items:center; gap:14px }
+ .intro p { font-size:14px }
+ .legend { padding:12px 16px }
+ .grid + .grid { margin-top:14px }
 }
-header h1 {
-  font-size: 17px; font-weight: 600; letter-spacing: 4px;
-  background: linear-gradient(90deg, var(--cs), var(--accent), var(--math));
-  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
-}
-.badge { font-size: 10px; padding: 2px 8px; border-radius: 10px; letter-spacing: 1px; border: 1px solid var(--border); color: var(--muted); }
-.badge.hl { border-color: var(--accent); color: var(--accent); background: rgba(108,99,255,.12); }
-.badge.ok { border-color: var(--green); color: var(--green); background: rgba(166,227,161,.1); }
-.badge.err { border-color: var(--red); color: var(--red); background: rgba(243,139,168,.1); }
-#statsLabel { margin-left: auto; font-size: 11px; color: var(--muted); }
-
-/* ── LAYOUT ── */
-.layout { display: flex; flex: 1; overflow: hidden; }
-.left-panel { width: 260px; flex-shrink: 0; background: var(--card); border-right: 1px solid var(--border); overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 18px; }
-.center-panel { flex: 1; position: relative; overflow: hidden; }
-#scatter { display: block; width: 100%; height: 100%; }
-.right-panel { width: 360px; flex-shrink: 0; background: var(--card); border-left: 1px solid var(--border); display: flex; flex-direction: column; overflow: hidden; }
-
-/* ── TABS ── */
-.tabs { display: flex; border-bottom: 1px solid var(--border); flex-shrink: 0; }
-.tab { flex: 1; padding: 10px 6px; text-align: center; font-size: 10px; letter-spacing: 1px; cursor: pointer; color: var(--muted); border-bottom: 2px solid transparent; transition: all .2s; }
-.tab.on { color: var(--accent); border-bottom-color: var(--accent); }
-.tab-content { display: none; flex: 1; overflow-y: auto; padding: 16px; flex-direction: column; gap: 16px; }
-.tab-content.on { display: flex; }
-
-/* ── COMMON COMPONENTS ── */
-.sec { font-size: 10px; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
-input[type=text], select, textarea {
-  width: 100%; background: var(--bg); border: 1px solid var(--border); color: var(--text);
-  padding: 9px 11px; border-radius: 6px; font-family: inherit; font-size: 12px; outline: none; transition: border-color .2s;
-}
-input[type=text]:focus, select:focus, textarea:focus { border-color: var(--accent); }
-textarea { resize: vertical; min-height: 100px; line-height: 1.5; }
-select option { background: var(--card); }
-input[type=range] { width: 100%; accent-color: var(--accent); background: transparent; border: none; padding: 0; }
-button {
-  width: 100%; padding: 9px 14px; border: none; border-radius: 6px; cursor: pointer;
-  font-family: inherit; font-size: 12px; font-weight: 500; letter-spacing: .5px; transition: all .2s;
-}
-.btn-p { background: linear-gradient(135deg, var(--accent), #4f46e5); color: #fff; box-shadow: 0 0 18px rgba(108,99,255,.3); }
-.btn-p:hover { box-shadow: 0 0 28px rgba(108,99,255,.55); transform: translateY(-1px); }
-.btn-p:disabled { opacity: .5; transform: none; cursor: wait; }
-.btn-s { background: var(--border); color: var(--text); }
-.btn-s:hover { background: #1c1c35; }
-.btn-s:disabled { opacity: .5; cursor: wait; }
-.btn-g { background: rgba(166,227,161,.12); color: var(--green); border: 1px solid rgba(166,227,161,.3); }
-.btn-g:hover { background: rgba(166,227,161,.22); }
-.btn-g:disabled { opacity: .5; cursor: wait; }
-
-.algo-row { display: flex; gap: 5px; }
-.algo-btn { flex: 1; padding: 7px 4px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--muted); font-size: 10px; cursor: pointer; text-align: center; transition: all .2s; letter-spacing: .5px; font-family: inherit; }
-.algo-btn.on { border-color: var(--accent); color: var(--accent); background: rgba(108,99,255,.12); }
-
-.legend { display: flex; flex-direction: column; gap: 5px; }
-.leg-row { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--muted); }
-.dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
-
-/* ── RESULTS ── */
-.results { display: flex; flex-direction: column; gap: 7px; }
-.rcard { background: var(--bg); border: 1px solid var(--border); border-radius: 7px; padding: 10px 12px; animation: fadeUp .25s ease; }
-@keyframes fadeUp { from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)} }
-.rcard:hover { border-color: #252545; }
-.rrank { font-size: 9px; color: var(--muted); letter-spacing: 1px; margin-bottom: 3px; }
-.rmeta { font-size: 12px; line-height: 1.4; margin-bottom: 6px; }
-.rfoot { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.rcat  { font-size: 9px; padding: 2px 7px; border-radius: 8px; letter-spacing: .5px; }
-.rdist { font-size: 10px; color: var(--muted); flex: 1; text-align: right; }
-.del   { background: rgba(243,139,168,.12); color: var(--red); border: 1px solid rgba(243,139,168,.25); border-radius: 4px; cursor: pointer; font-size: 10px; padding: 2px 7px; font-family: inherit; transition: background .2s; width: auto; }
-.del:hover { background: rgba(243,139,168,.25); }
-
-/* ── LATENCY / BENCH / LAYERS ── */
-.lat-big { font-size: 32px; font-weight: 600; color: var(--cs); text-shadow: 0 0 20px rgba(0,217,255,.4); }
-.lat-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
-.bench { display: flex; flex-direction: column; gap: 9px; }
-.brow  { display: flex; flex-direction: column; gap: 3px; }
-.blabel { display: flex; justify-content: space-between; font-size: 10px; }
-.btrack { height: 7px; background: var(--bg); border-radius: 4px; overflow: hidden; }
-.bfill  { height: 100%; border-radius: 4px; transition: width .5s ease; }
-.layers { display: flex; flex-direction: column; gap: 5px; }
-.lrow   { display: flex; align-items: center; gap: 7px; font-size: 10px; }
-.lnum   { width: 18px; text-align: right; color: var(--accent); }
-.ltrack { flex: 1; height: 5px; background: var(--bg); border-radius: 3px; overflow: hidden; }
-.lfill  { height: 100%; background: var(--accent); border-radius: 3px; opacity: .7; transition: width .4s; }
-.lcount { width: 80px; text-align: right; color: var(--muted); }
-#vecCvs { display: block; width: 100%; background: var(--bg); border-radius: 5px; }
-
-/* ── DOCUMENT LIST ── */
-.doc-list { display: flex; flex-direction: column; gap: 7px; }
-.dcard { background: var(--bg); border: 1px solid var(--border); border-radius: 7px; padding: 10px 12px; animation: fadeUp .25s ease; }
-.dcard-title { font-size: 12px; font-weight: 500; margin-bottom: 4px; color: var(--green); }
-.dcard-preview { font-size: 10px; color: var(--muted); line-height: 1.5; margin-bottom: 6px; }
-.dcard-foot { display: flex; justify-content: space-between; align-items: center; }
-.dcard-words { font-size: 9px; color: var(--muted); }
-
-/* ── OLLAMA STATUS ── */
-.ollama-status { background: var(--bg); border: 1px solid var(--border); border-radius: 7px; padding: 10px 12px; font-size: 11px; line-height: 1.6; }
-.ollama-status.ok { border-color: rgba(166,227,161,.3); }
-.ollama-status.err { border-color: rgba(243,139,168,.3); }
-
-/* ── CHAT ── */
-.chat-history { display: flex; flex-direction: column; gap: 12px; }
-.chat-q { background: rgba(108,99,255,.12); border: 1px solid rgba(108,99,255,.25); border-radius: 7px; padding: 10px 12px; font-size: 12px; line-height: 1.5; }
-.chat-a { background: var(--bg); border: 1px solid var(--border); border-radius: 7px; padding: 12px; }
-.chat-a-label { font-size: 9px; letter-spacing: 2px; color: var(--green); margin-bottom: 6px; }
-.chat-a-text { font-size: 12px; line-height: 1.7; white-space: pre-wrap; }
-.chat-ctx { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 8px; }
-.chat-ctx-label { font-size: 9px; letter-spacing: 1px; color: var(--muted); margin-bottom: 6px; }
-.ctx-chip { display: inline-block; font-size: 9px; padding: 2px 7px; border-radius: 10px; margin: 2px; background: rgba(108,99,255,.1); border: 1px solid rgba(108,99,255,.2); color: var(--accent); cursor: pointer; }
-.ctx-chip:hover { background: rgba(108,99,255,.2); }
-.ctx-expand { display: none; font-size: 10px; color: var(--muted); line-height: 1.5; margin-top: 6px; padding: 8px; background: #0a0a18; border-radius: 5px; }
-.thinking { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--muted); }
-.spinner { width: 14px; height: 14px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin .7s linear infinite; flex-shrink: 0; }
-@keyframes spin { to { transform: rotate(360deg); } }
-.typing::after { content: '▋'; animation: blink 1s step-end infinite; }
-@keyframes blink { 50% { opacity: 0; } }
-
-/* ── TOOLTIP ── */
-#tip { position: fixed; display: none; background: var(--card); border: 1px solid var(--border); border-radius: 6px; padding: 7px 11px; font-size: 11px; pointer-events: none; max-width: 220px; z-index: 200; line-height: 1.5; }
-
-::-webkit-scrollbar { width: 3px; }
-::-webkit-scrollbar-track { background: var(--bg); }
-::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
 </style>
 </head>
 <body>
-
-<header>
-  <h1>[ VK ] SINGULARITY </h1>
-  <span class="badge hl">HNSW</span>
-  <span class="badge">KD-TREE</span>
-  <span class="badge">BRUTE FORCE</span>
-  <span class="badge" id="ollamaBadge">OLLAMA…</span>
-  <span id="statsLabel">loading…</span>
-</header>
-
-<div class="layout">
-
-  <!-- ══ LEFT PANEL ══ -->
-  <div class="left-panel">
-    <div>
-      <div class="sec">Query (Demo Vectors)</div>
-      <div style="display:flex;flex-direction:column;gap:6px">
-        <input type="text" id="qInput" placeholder="binary tree, sushi, basketball…" />
-        <button class="btn-p" onclick="runSearch()">⚡ SEARCH</button>
-      </div>
-    </div>
-    <div>
-      <div class="sec">Algorithm</div>
-      <div class="algo-row">
-        <div class="algo-btn on" data-algo="hnsw"      onclick="setAlgo(this)">HNSW</div>
-        <div class="algo-btn"   data-algo="kdtree"     onclick="setAlgo(this)">KD-TREE</div>
-        <div class="algo-btn"   data-algo="bruteforce" onclick="setAlgo(this)">BRUTE</div>
-      </div>
-    </div>
-    <div>
-      <div class="sec">Distance Metric</div>
-      <select id="metric">
-        <option value="cosine">Cosine Similarity</option>
-        <option value="euclidean">Euclidean Distance</option>
-        <option value="manhattan">Manhattan Distance</option>
-      </select>
-    </div>
-    <div>
-      <div class="sec">Top-K: <span id="kLabel">5</span></div>
-      <input type="range" id="kSlider" min="1" max="10" value="5"
-             oninput="document.getElementById('kLabel').textContent=this.value">
-    </div>
-    <div>
-      <div class="sec">Category Legend</div>
-      <div class="legend">
-        <div class="leg-row"><div class="dot" style="background:var(--cs);box-shadow:0 0 5px var(--cs)"></div>CS / Algorithms</div>
-        <div class="leg-row"><div class="dot" style="background:var(--math);box-shadow:0 0 5px var(--math)"></div>Mathematics</div>
-        <div class="leg-row"><div class="dot" style="background:var(--food);box-shadow:0 0 5px var(--food)"></div>Food &amp; Cooking</div>
-        <div class="leg-row"><div class="dot" style="background:var(--sports);box-shadow:0 0 5px var(--sports)"></div>Sports &amp; Games</div>
-        <div class="leg-row"><div class="dot" style="background:var(--green);box-shadow:0 0 5px var(--green)"></div>Documents (RAG)</div>
-      </div>
-    </div>
-    <div>
-      <div class="sec">Insert Demo Vector</div>
-      <div style="display:flex;flex-direction:column;gap:6px">
-        <input type="text" id="addMeta" placeholder="Description…" />
-        <select id="addCat">
-          <option value="cs">CS / Algorithms</option>
-          <option value="math">Mathematics</option>
-          <option value="food">Food &amp; Cooking</option>
-          <option value="sports">Sports &amp; Games</option>
-        </select>
-        <button class="btn-s" onclick="addVector()">+ INSERT</button>
-      </div>
-    </div>
-    <div>
-      <div class="sec">Benchmark</div>
-      <button class="btn-s" onclick="runBenchmark()">▶ COMPARE ALL ALGOS</button>
-    </div>
+<header class="top"><div class="wrap">
+  <div class="brand"><i class="mark" aria-hidden="true"></i>Singularity</div>
+  <nav aria-label="Workspace">
+    <button class="tab on" aria-current="page" onclick="switchTab('search')">Explorer</button>
+    <button class="tab" onclick="switchTab('docs')">Documents</button>
+    <button class="tab" onclick="switchTab('rag')">Ask AI</button>
+  </nav>
+  <span id="ollamaBadge" role="status">Checking Ollama</span>
+</div></header>
+<main class="wrap">
+<section class="tab-content on" id="tab-search">
+  <div class="intro">
+    <div><h1>Vector explorer</h1><p>Map the index and search for nearby concepts.</p></div>
+    <div class="stats"><div><strong id="statsLabel">—</strong><small>Vectors</small></div><div><strong>16</strong><small>Dimensions</small></div></div>
   </div>
-
-  <!-- ══ CENTER: SCATTER PLOT ══ -->
-  <div class="center-panel"><canvas id="scatter"></canvas></div>
-
-  <!-- ══ RIGHT PANEL: TABS ══ -->
-  <div class="right-panel">
-    <div class="tabs">
-      <div class="tab on"  onclick="switchTab('search')">SEARCH</div>
-      <div class="tab"     onclick="switchTab('docs')">DOCUMENTS</div>
-      <div class="tab"     onclick="switchTab('rag')">ASK AI</div>
-    </div>
-
-    <!-- TAB: SEARCH -->
-    <div class="tab-content on" id="tab-search">
-      <div>
-        <div class="sec">Search Latency</div>
-        <div class="lat-big" id="latBig">—</div>
-        <div class="lat-sub" id="latSub">No query yet</div>
+  <div class="grid">
+    <section class="card">
+      <div class="card-head"><h2>Semantic space</h2><div class="map-controls"><label><input type="checkbox" id="showEdges" checked> Graph links</label><span class="tag">2D PCA</span></div></div>
+      <div class="plot"><canvas id="scatter" role="img" aria-label="Vector index projected onto two principal components"></canvas></div>
+      <div class="legend" aria-label="Vector categories">
+        <span><i style="--dot:var(--cs)"></i>Computing</span><span><i style="--dot:var(--math)"></i>Math</span>
+        <span><i style="--dot:var(--food)"></i>Food</span><span><i style="--dot:var(--sports)"></i>Sports</span>
+        <span><i style="--dot:var(--doc)"></i>Documents</span>
       </div>
-      <div>
-        <div class="sec">Top Matches</div>
-        <div class="results" id="results">
-          <div style="color:var(--muted);font-size:11px">Run a search to see results…</div>
-        </div>
-      </div>
-      <div>
-        <div class="sec">Query Embedding (16D)</div>
-        <canvas id="vecCvs" height="76"></canvas>
-      </div>
-      <div id="benchSec" style="display:none">
-        <div class="sec">Algorithm Comparison</div>
-        <div class="bench" id="benchBars"></div>
-      </div>
-      <div>
-        <div class="sec">HNSW Graph Layers</div>
-        <div class="layers" id="layers">
-          <div style="color:var(--muted);font-size:11px">Loading…</div>
-        </div>
-      </div>
-    </div>
-
-    <!-- TAB: DOCUMENTS -->
-    <div class="tab-content" id="tab-docs">
-      <div>
-        <div class="sec">Ollama Status</div>
-        <div class="ollama-status" id="ollamaStatus">Checking…</div>
-      </div>
-      <div>
-        <div class="sec">Insert Document</div>
-        <div style="display:flex;flex-direction:column;gap:8px">
-          <input type="text" id="docTitle" placeholder="Document title / topic…" />
-          <textarea id="docText" placeholder="Paste your notes, textbook excerpt, lecture content…&#10;&#10;Long text is automatically split into overlapping chunks and each chunk gets its own real embedding via Ollama's nomic-embed-text model."></textarea>
-          <button class="btn-g" id="insertDocBtn" onclick="insertDocument()">⚡ EMBED &amp; INSERT</button>
-          <div id="insertStatus" style="font-size:11px;color:var(--muted)"></div>
-        </div>
-      </div>
-      <div>
-        <div class="sec">Stored Documents (<span id="docCountLabel">0</span>)</div>
-        <div class="doc-list" id="docList">
-          <div style="color:var(--muted);font-size:11px">No documents yet. Insert some above.</div>
-        </div>
-      </div>
-    </div>
-
-    <!-- TAB: ASK AI (RAG) -->
-    <div class="tab-content" id="tab-rag">
-      <div>
-        <div class="sec">Ask a Question</div>
-        <div style="display:flex;flex-direction:column;gap:8px">
-          <textarea id="ragQuestion" rows="3" placeholder="What is dynamic programming?&#10;Explain the main idea of HNSW.&#10;How does the recipe differ from…"></textarea>
-          <div style="display:flex;gap:6px">
-            <select id="ragK" style="width:auto;flex-shrink:0">
-              <option value="2">Top 2</option>
-              <option value="3" selected>Top 3</option>
-              <option value="5">Top 5</option>
-            </select>
-            <button class="btn-g" id="askBtn" onclick="askAI()" style="flex:1">🤖 ASK AI</button>
-          </div>
-          <div style="font-size:10px;color:var(--muted)">Uses your inserted documents as context. Answers come from the local LLM.</div>
-        </div>
-      </div>
-      <div>
-        <div class="sec">Conversation</div>
-        <div class="chat-history" id="chatHistory">
-          <div style="color:var(--muted);font-size:11px">Ask a question about your inserted documents…</div>
-        </div>
-      </div>
-    </div>
-
-  </div><!-- end right-panel -->
-</div><!-- end layout -->
-
+      <details class="tools"><summary>Add a vector</summary><form class="form" id="vectorForm">
+        <div><label for="addMeta">Description</label><input type="text" id="addMeta" required placeholder="e.g. Graph traversal"></div>
+        <div><label for="addCat">Category</label><select id="addCat"><option value="cs">Computing</option><option value="math">Mathematics</option><option value="food">Food</option><option value="sports">Sports</option></select></div>
+        <button>Add vector</button><p id="vectorStatus" class="feedback" role="status"></p>
+      </form></details>
+    </section>
+    <section class="card pad stack"><h2>Search the index</h2>
+      <form id="queryForm" class="form">
+        <div><label for="qInput">Search query</label><input type="text" id="qInput" required placeholder="e.g. Binary search tree"></div>
+        <div><span class="label" id="algoLabel">Algorithm</span><div class="algo-row" role="group" aria-labelledby="algoLabel">
+          <button type="button" class="algo-btn on" aria-pressed="true" data-algo="hnsw" onclick="setAlgo(this)">HNSW</button>
+          <button type="button" class="algo-btn" aria-pressed="false" data-algo="kdtree" onclick="setAlgo(this)">KD-Tree</button>
+          <button type="button" class="algo-btn" aria-pressed="false" data-algo="bruteforce" onclick="setAlgo(this)">Brute force</button>
+        </div></div>
+        <div><label for="metric">Distance metric</label><select id="metric"><option value="cosine">Cosine</option><option value="euclidean">Euclidean</option><option value="manhattan">Manhattan</option></select></div>
+        <div><label for="kSlider" class="slider-label">Nearest neighbors <output for="kSlider" id="kLabel">5</output></label><input type="range" id="kSlider" min="1" max="10" value="5" oninput="document.getElementById('kLabel').value=this.value"></div>
+        <button class="primary">Run search <span aria-hidden="true">↗</span></button><p class="feedback" id="queryStatus" role="status"></p>
+      </form>
+    </section>
+  </div>
+  <div class="grid">
+    <section class="card pad"><div class="title-row"><h2>Nearest matches</h2><span class="lat-big" id="latBig" aria-label="Search latency"></span></div>
+      <p class="lat-sub" id="latSub"></p><div class="results" id="results" aria-live="polite"><p class="empty">Run a search to see the closest vectors and their distances.</p></div>
+    </section>
+    <section class="card"><div class="card-head"><h2>Index diagnostics</h2></div>
+      <details class="tools"><summary>Compare algorithms</summary><div class="form"><button class="secondary" onclick="runBenchmark()">Run benchmark</button>
+      <p class="feedback" id="benchStatus" role="status"></p><div id="benchSec" hidden><div class="bench" id="benchBars"></div></div></div></details>
+      <details class="tools"><summary>Query embedding</summary><p class="hint" id="embeddingHint">Run a search to inspect its 16 dimensions.</p><canvas id="vecCvs" height="76" role="img" aria-label="Query embedding values by dimension"></canvas></details>
+      <details class="tools"><summary>HNSW graph layers</summary><div class="layers" id="layers">Loading index…</div></details>
+    </section>
+  </div>
+</section>
+<section class="tab-content" id="tab-docs">
+  <div class="intro"><div><h1>Document library</h1><p>Embed text with Ollama and manage the chunks available for retrieval.</p></div></div>
+  <div class="grid">
+    <section class="card pad stack"><h2>Add a document</h2><form class="form" id="docForm">
+      <div><label for="docTitle">Document title</label><input type="text" id="docTitle" required placeholder="e.g. Operating systems notes"></div>
+      <div><label for="docText">Document text</label><textarea id="docText" rows="8" required placeholder="Paste the text you want to index…"></textarea></div>
+      <button class="primary" id="insertDocBtn">Embed document</button><p id="insertStatus" class="feedback" role="status"></p>
+    </form><div id="ollamaStatus" class="ollama-status">Checking model availability…</div></section>
+    <section class="card pad"><div class="title-row"><h2>Stored chunks</h2><span class="tag" id="docCountLabel">—</span></div>
+    <div id="docList" class="doc-list">Loading library…</div></section>
+  </div>
+</section>
+<section class="tab-content" id="tab-rag">
+  <div class="intro"><div><h1>Ask AI</h1><p>Ask the local model a question and inspect the document chunks it retrieves.</p></div></div>
+  <div class="grid">
+    <section class="card pad stack"><h2>Ask a question</h2><form class="form" id="askForm">
+      <div><label for="ragQuestion">Question</label><textarea id="ragQuestion" required placeholder="What do my notes say about…"></textarea></div>
+      <div><label for="ragK">Context chunks</label><select id="ragK"><option value="2">Top 2</option><option value="3" selected>Top 3</option><option value="5">Top 5</option></select></div>
+      <button class="primary" id="askBtn">Ask AI</button>
+    </form></section>
+    <section class="card pad stack"><h2>Answer &amp; sources</h2><div class="chat-history" id="chatHistory" aria-live="polite"><p class="empty">Your answer and its retrieved sources will appear here.</p></div></section>
+  </div>
+</section>
+</main>
 <div id="tip"></div>
-
 <script>
-// ════════════════════════════════════════════════════════════
-//  CONSTANTS
-// ════════════════════════════════════════════════════════════
-const API  = 'http://localhost:8080';
+const API = location.protocol === 'file:' ? 'http://localhost:8080' : '';
 const DIMS = 16;
-const COL  = { cs:'#00d9ff', math:'#b388ff', food:'#ffb74d', sports:'#69f0ae', doc:'#a6e3a1', default:'#90a4ae' };
-const DIM_COL = ['#00d9ff','#00d9ff','#00d9ff','#00d9ff','#b388ff','#b388ff','#b388ff','#b388ff',
-                 '#ffb74d','#ffb74d','#ffb74d','#ffb74d','#69f0ae','#69f0ae','#69f0ae','#69f0ae'];
+const COL = {cs:'#b8ee79', math:'#ab9cf6', food:'#ffac79', sports:'#75cbd3', doc:'#e3a5d2'};
+const names = {cs:'Computing', math:'Math', food:'Food', sports:'Sports', doc:'Documents'};
+const $ = id => document.getElementById(id);
+let pcaPoints = [], graphEdges = [], hitIds = new Set(), searchResults = [];
+let selAlgo = 'hnsw', hoverItem = null, lastEmbedding = null, projectQuery = null;
+let mapMessage = 'Loading vector index…';
 
-// ════════════════════════════════════════════════════════════
-//  STATE
-// ════════════════════════════════════════════════════════════
-let allItems = [], pcaPoints = [], hitIds = new Set(), queryPt = null;
-let hoverItem = null, pulse = 0, selAlgo = 'hnsw', searchResults = [];
-
-// ════════════════════════════════════════════════════════════
-//  TABS
-// ════════════════════════════════════════════════════════════
-function switchTab(name) {
-  document.querySelectorAll('.tab').forEach((t,i) => {
-    const names = ['search','docs','rag'];
-    t.classList.toggle('on', names[i] === name);
-  });
-  document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('on'));
-  document.getElementById('tab-' + name).classList.add('on');
-  if (name === 'docs') loadDocList();
+async function request(path, options) {
+  let response;
+  try { response = await fetch(API + path, options); }
+  catch { throw new Error('Cannot reach the vector server. Start db.exe and refresh the page.'); }
+  if (!response.ok) throw new Error('The server returned HTTP ' + response.status + '.');
+  const data = await response.json();
+  if (data.error) throw new Error(data.error);
+  return data;
 }
-
-// ════════════════════════════════════════════════════════════
-//  TEXT → 16-D EMBEDDING (for demo vectors)
-// ════════════════════════════════════════════════════════════
+function post(path, body) {
+  return request(path, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+}
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, char => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[char]));
+}
+function switchTab(name) {
+  const tabs = ['search', 'docs', 'rag'];
+  document.querySelectorAll('.tab').forEach((button, index) => {
+    const active = name === tabs[index];
+    button.classList.toggle('on', active);
+    if (active) button.setAttribute('aria-current','page');
+    else button.removeAttribute('aria-current');
+    $('tab-' + tabs[index]).classList.toggle('on', active);
+  });
+  if (name === 'docs') { loadDocList(); checkOllamaStatus(); }
+  if (name === 'search') drawMap();
+}
+function setAlgo(el) {
+  selAlgo = el.dataset.algo;
+  document.querySelectorAll('.algo-btn').forEach(button => {
+    button.classList.toggle('on', button === el);
+    button.setAttribute('aria-pressed', String(button === el));
+  });
+}
 const KW = {
   cs:     ['algorithm','data','tree','graph','array','linked','hash','stack','queue','sort','binary','dynamic','programming','recursion','complexity','pointer','node','search','insert','bfs','dfs','heap','trie'],
   math:   ['calculus','matrix','probability','theorem','integral','derivative','linear','algebra','equation','function','prime','modular','combinatorics','permutation','eigenvalue','statistics','proof'],
@@ -408,451 +312,275 @@ function pca2D(embs) {
     return v;
   }
   const pc1=powerIter(X,null), pc2=powerIter(X,pc1);
-  return X.map(x=>[x.reduce((s,v,i)=>s+v*pc1[i],0),x.reduce((s,v,i)=>s+v*pc2[i],0)]);
+  projectQuery = embedding => [pc1, pc2].map(axis => embedding.reduce((sum,v,i) => sum+(v-mean[i])*axis[i], 0));
+  return embs.map(projectQuery);
 }
 
 // ════════════════════════════════════════════════════════════
 //  SCATTER PLOT
 // ════════════════════════════════════════════════════════════
-const sc=document.getElementById('scatter'), ctx=sc.getContext('2d');
-let bounds={minX:-1,maxX:1,minY:-1,maxY:1};
 
-function resize() { const r=sc.parentElement.getBoundingClientRect(); sc.width=r.width; sc.height=r.height; }
-window.addEventListener('resize', resize);
-
-function w2c(wx,wy) {
-  const P=70,W=sc.width,H=sc.height,rx=bounds.maxX-bounds.minX||1,ry=bounds.maxY-bounds.minY||1;
-  return [P+((wx-bounds.minX)/rx)*(W-2*P), H-P-((wy-bounds.minY)/ry)*(H-2*P)];
+const canvas = $('scatter');
+const ctx = canvas.getContext('2d');
+const bounds = {minX:-1, maxX:1, minY:-1, maxY:1};
+const margin = {left:44, right:24, top:28, bottom:32};
+function pixel(x, y) {
+  const width = canvas.clientWidth - margin.left - margin.right;
+  const height = canvas.clientHeight - margin.top - margin.bottom;
+  return [margin.left + (x - bounds.minX) / (bounds.maxX - bounds.minX) * width,
+    margin.top + (bounds.maxY - y) / (bounds.maxY - bounds.minY) * height];
 }
-
-function drawFrame() {
-  ctx.clearRect(0,0,sc.width,sc.height);
-  ctx.fillStyle='#07070f'; ctx.fillRect(0,0,sc.width,sc.height);
-  ctx.strokeStyle='#0e0e1e'; ctx.lineWidth=1;
-  for (let i=0;i<=8;i++) {
-    const tx=70+(i/8)*(sc.width-140),ty=70+(i/8)*(sc.height-140);
-    ctx.beginPath();ctx.moveTo(tx,70);ctx.lineTo(tx,sc.height-70);ctx.stroke();
-    ctx.beginPath();ctx.moveTo(70,ty);ctx.lineTo(sc.width-70,ty);ctx.stroke();
+function line(x1,y1,x2,y2,color) {
+  ctx.strokeStyle = color;
+  ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.stroke();
+}
+function circle(x,y,r,color) {
+  ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fill();
+}
+function drawMap() {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (!w || !h) return;
+  const dpr = window.devicePixelRatio || 1;
+  if (canvas.width !== Math.round(w*dpr) || canvas.height !== Math.round(h*dpr)) {
+    canvas.width = Math.round(w*dpr); canvas.height = Math.round(h*dpr);
   }
-  ctx.fillStyle='#1a1a38'; ctx.font='11px Fira Code,monospace';
-  ctx.fillText('PC₁ →',sc.width/2-40,sc.height-18);
-  ctx.save();ctx.translate(18,sc.height/2+50);ctx.rotate(-Math.PI/2);ctx.fillText('PC₂ →',0,0);ctx.restore();
-  ctx.fillStyle='#151530'; ctx.font='12px Fira Code,monospace';
-  ctx.fillText('2D PCA Projection  ·  Semantic Space',80,28);
-
-  if (queryPt && hitIds.size>0) {
-    const [qx,qy]=w2c(queryPt.x,queryPt.y);
-    for (const pt of pcaPoints) {
-      if (!hitIds.has(pt.item.id)) continue;
-      const [px,py]=w2c(pt.x,pt.y);
-      ctx.strokeStyle='rgba(108,99,255,0.18)'; ctx.lineWidth=1; ctx.setLineDash([4,4]);
-      ctx.beginPath();ctx.moveTo(qx,qy);ctx.lineTo(px,py);ctx.stroke();
-      ctx.setLineDash([]);
-    }
+  ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,w,h);
+  ctx.font = '10px Consolas, monospace';
+  const {left, top} = margin, right = w-margin.right, bottom = h-margin.bottom;
+  for (let i=0; i<=6; i++) {
+    const t=i/6, x=left+t*(right-left), y=bottom-t*(bottom-top);
+    line(x,top,x,bottom,'#2d382e'); line(left,y,right,y,'#2d382e');
+    ctx.fillStyle='#9aa897'; ctx.textAlign='center';
+    ctx.fillText((bounds.minX+t*(bounds.maxX-bounds.minX)).toFixed(1),x,bottom+16);
+    ctx.textAlign='right'; ctx.fillText((bounds.minY+t*(bounds.maxY-bounds.minY)).toFixed(1),left-8,y+3);
   }
-  for (const pt of pcaPoints) {
-    const [cx,cy]=w2c(pt.x,pt.y);
-    const col=COL[pt.item.category]||COL.default;
-    const isHit=hitIds.has(pt.item.id), r=isHit?10:7;
-    if (isHit) {
-      const pr=r+7+Math.sin(pulse)*3.5;
-      ctx.beginPath();ctx.arc(cx,cy,pr,0,2*Math.PI);
-      ctx.strokeStyle=col+'55';ctx.lineWidth=1.5;ctx.stroke();
-    }
-    const grd=ctx.createRadialGradient(cx,cy,0,cx,cy,r*3);
-    grd.addColorStop(0,col+(isHit?'bb':'88'));grd.addColorStop(1,'transparent');
-    ctx.beginPath();ctx.arc(cx,cy,r*3,0,2*Math.PI);ctx.fillStyle=grd;ctx.fill();
-    ctx.beginPath();ctx.arc(cx,cy,r,0,2*Math.PI);ctx.fillStyle=col;ctx.fill();
-    if (hoverItem&&hoverItem.id===pt.item.id) {
-      ctx.beginPath();ctx.arc(cx,cy,r+5,0,2*Math.PI);ctx.strokeStyle=col;ctx.lineWidth=1.5;ctx.stroke();
-    }
-  }
-  if (queryPt) {
-    const [qx,qy]=w2c(queryPt.x,queryPt.y);
-    ctx.save();ctx.translate(qx,qy);
-    ctx.shadowColor='#fff';ctx.shadowBlur=18;
-    ctx.beginPath();
-    for (let i=0;i<10;i++){const a=(i*Math.PI/5)-Math.PI/2,rr=i%2===0?13:5;if(i===0)ctx.moveTo(Math.cos(a)*rr,Math.sin(a)*rr);else ctx.lineTo(Math.cos(a)*rr,Math.sin(a)*rr);}
-    ctx.closePath();ctx.fillStyle='#fff';ctx.fill();
-    ctx.shadowBlur=0;ctx.restore();
-    ctx.fillStyle='#aaaacc';ctx.font='10px Fira Code,monospace';ctx.fillText('query',qx+16,qy+4);
-  }
+  ctx.textAlign='left'; ctx.fillText('PC2',left,16); ctx.fillText('PC1',right-14,h-3);
   if (!pcaPoints.length) {
-    ctx.fillStyle='#1a1a38';ctx.font='13px Fira Code,monospace';ctx.textAlign='center';
-    ctx.fillText('Connecting to VectorDB…',sc.width/2,sc.height/2);ctx.textAlign='left';
+    ctx.font='14px Segoe UI,sans-serif'; ctx.textAlign='center'; ctx.fillStyle='#c4cdbd';
+    ctx.fillText(mapMessage,w/2,h/2); return;
   }
-  pulse+=0.05;
-  requestAnimationFrame(drawFrame);
+  const coords = new Map(pcaPoints.map(p => [p.item.id, pixel(p.x,p.y)]));
+  if ($('showEdges').checked) {
+    for (const edge of graphEdges) {
+      const src=coords.get(edge.src), dst=coords.get(edge.dst);
+      if (src && dst) line(...src,...dst,'rgba(162,188,152,.13)');
+    }
+  }
+  const q = lastEmbedding && projectQuery ? pixel(...projectQuery(lastEmbedding)) : null;
+  if (q) {
+    ctx.setLineDash([4,4]);
+    for (const id of hitIds) { const pt=coords.get(id); if(pt) line(...q,...pt,'#c4d7b580'); }
+    ctx.setLineDash([]);
+  }
+  for (const p of pcaPoints) {
+    const [x,y]=coords.get(p.item.id), col=COL[p.item.category] || '#c1cabe';
+    const active=hitIds.has(p.item.id) || p.item.id===hoverItem?.id;
+    circle(x,y,active?12:8,col+'28'); circle(x,y,active?6:4.5,col);
+    if (active) { ctx.strokeStyle=col; ctx.beginPath(); ctx.arc(x,y,10,0,Math.PI*2); ctx.stroke(); }
+  }
+  if (q) {
+    const [x,y]=q;
+    ctx.save(); ctx.translate(x,y); ctx.rotate(Math.PI/4);
+    ctx.fillStyle='#fff'; ctx.fillRect(-4,-4,8,8); ctx.restore();
+  }
 }
-
-sc.addEventListener('mousemove', e => {
-  const rect=sc.getBoundingClientRect(),mx=e.clientX-rect.left,my=e.clientY-rect.top;
-  hoverItem=null; let best=18;
-  for (const pt of pcaPoints) {
-    const [cx,cy]=w2c(pt.x,pt.y),d=Math.hypot(mx-cx,my-cy);
-    if (d<best){best=d;hoverItem=pt.item;}
+canvas.addEventListener('pointermove', event => {
+  const rect=canvas.getBoundingClientRect();
+  const mx=event.clientX-rect.left, my=event.clientY-rect.top;
+  hoverItem=null; let best=13;
+  for(const p of pcaPoints) {
+    const [x,y]=pixel(p.x,p.y), dist=Math.hypot(mx-x,my-y);
+    if(dist<best) { best=dist; hoverItem=p.item; }
   }
-  const tip=document.getElementById('tip');
-  if (hoverItem) {
-    const col=COL[hoverItem.category]||COL.default;
-    tip.style.display='block';tip.style.left=(e.clientX+14)+'px';tip.style.top=(e.clientY-8)+'px';
-    tip.innerHTML=`<span style="color:${col}">[${hoverItem.category}]</span><br>${hoverItem.metadata}`;
-  } else tip.style.display='none';
+  const tip=$('tip');
+  tip.style.display=hoverItem?'block':'none';
+  if(hoverItem) {
+    tip.textContent=(names[hoverItem.category] || hoverItem.category)+' · '+hoverItem.metadata;
+    tip.style.left=Math.max(4,Math.min(event.clientX+12,innerWidth-tip.offsetWidth-8))+'px';
+    tip.style.top=Math.max(4,Math.min(event.clientY+12,innerHeight-tip.offsetHeight-8))+'px';
+  }
+  drawMap();
 });
-sc.addEventListener('mouseleave',()=>{hoverItem=null;document.getElementById('tip').style.display='none';});
+canvas.addEventListener('pointerleave',()=>{ hoverItem=null; $('tip').style.display='none'; drawMap(); });
+new ResizeObserver(drawMap).observe(canvas.parentElement);
+$('showEdges').addEventListener('change',drawMap);
 
-// ════════════════════════════════════════════════════════════
-//  LOAD DEMO ITEMS
-// ════════════════════════════════════════════════════════════
+function fitMap() {
+  for (const axis of ['x','y']) {
+    let low=Infinity, high=-Infinity;
+    for(const p of pcaPoints){ low=Math.min(low,p[axis]); high=Math.max(high,p[axis]); }
+    if(lastEmbedding && projectQuery) {
+      const point=projectQuery(lastEmbedding)[axis==='x'?0:1];
+      low=Math.min(low,point); high=Math.max(high,point);
+    }
+    const pad=(high-low)*.14 || .15;
+    bounds['min'+axis.toUpperCase()]=Number.isFinite(low)?low-pad:-1;
+    bounds['max'+axis.toUpperCase()]=Number.isFinite(high)?high+pad:1;
+  }
+  drawMap();
+}
 async function loadItems() {
   try {
-    const r = await fetch(API+'/items');
-    allItems = await r.json();
-    if (allItems.length >= 2) {
-      const coords = pca2D(allItems.map(v=>v.embedding));
-      pcaPoints = allItems.map((item,i)=>({x:coords[i][0],y:coords[i][1],item}));
-      let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;
-      for (const p of pcaPoints){x0=Math.min(x0,p.x);x1=Math.max(x1,p.x);y0=Math.min(y0,p.y);y1=Math.max(y1,p.y);}
-      const px=(x1-x0)*.18||.1,py=(y1-y0)*.18||.1;
-      bounds={minX:x0-px,maxX:x1+px,minY:y0-py,maxY:y1+py};
-    }
-    document.getElementById('statsLabel').textContent=allItems.length+' vectors · '+DIMS+' dims';
-  } catch(_) {}
-}
-
-// ════════════════════════════════════════════════════════════
-//  DEMO SEARCH
-// ════════════════════════════════════════════════════════════
-function setAlgo(el) {
-  document.querySelectorAll('.algo-btn').forEach(b=>b.classList.remove('on'));
-  el.classList.add('on'); selAlgo=el.dataset.algo;
-}
-
-async function runSearch() {
-  const text=document.getElementById('qInput').value.trim(); if(!text)return;
-  const emb=textToEmbedding(text),k=parseInt(document.getElementById('kSlider').value);
-  const metric=document.getElementById('metric').value;
-  const url=`${API}/search?v=${emb.join(',')}&k=${k}&metric=${metric}&algo=${selAlgo}`;
-  try {
-    const r=await fetch(url), data=await r.json();
-    searchResults=data.results||[]; hitIds=new Set(searchResults.map(r=>r.id));
-    const us=data.latencyUs||0;
-    document.getElementById('latBig').textContent=us<1000?us+' μs':(us/1000).toFixed(2)+' ms';
-    document.getElementById('latSub').textContent=selAlgo.toUpperCase()+'  ·  '+metric+'  ·  k='+k;
-    if (searchResults.length>0){
-      let sx=0,sy=0,sw=0;
-      for (let i=0;i<Math.min(3,searchResults.length);i++){
-        const pt=pcaPoints.find(p=>p.item.id===searchResults[i].id);
-        if(pt){const w=1/(i+1);sx+=pt.x*w;sy+=pt.y*w;sw+=w;}
-      }
-      if(sw>0)queryPt={x:sx/sw+(Math.random()-.5)*.015,y:sy/sw+(Math.random()-.5)*.015};
-    }
-    renderResults(searchResults); drawVecChart(emb);
-  } catch(_){alert('Cannot reach server — is it running on :8080?');}
-}
-
-document.getElementById('qInput').addEventListener('keydown',e=>{if(e.key==='Enter')runSearch();});
-
-function renderResults(results) {
-  if (!results||!results.length){document.getElementById('results').innerHTML='<div style="color:var(--muted);font-size:11px">No results</div>';return;}
-  document.getElementById('results').innerHTML=results.map((r,i)=>{
-    const col=COL[r.category]||COL.default;
-    return `<div class="rcard" onmouseenter="hoverItem={id:${r.id}}" onmouseleave="hoverItem=null">
-      <div class="rrank">#${i+1} NEAREST</div>
-      <div class="rmeta">${r.metadata}</div>
-      <div class="rfoot">
-        <span class="rcat" style="background:${col}18;color:${col};border:1px solid ${col}44">${r.category.toUpperCase()}</span>
-        <span class="rdist">dist: ${r.distance.toFixed(5)}</span>
-        <button class="del" onclick="deleteItem(${r.id})">✕</button>
-      </div>
-    </div>`;
-  }).join('');
-}
-
-function drawVecChart(emb) {
-  const vc=document.getElementById('vecCvs'),W=vc.parentElement.clientWidth;
-  vc.width=W;const vx=vc.getContext('2d');
-  vx.clearRect(0,0,W,76);vx.fillStyle='#07070f';vx.fillRect(0,0,W,76);
-  const bw=(W-4)/DIMS;
-  for (let i=0;i<DIMS;i++){
-    const h=emb[i]*58,x=2+i*bw,col=DIM_COL[i];
-    vx.shadowColor=col;vx.shadowBlur=5;vx.fillStyle=col+'aa';vx.fillRect(x+1,63-h,bw-2,h);
+    const items=await request('/items');
+    projectQuery=null;
+    const coords=items.length ? pca2D(items.map(item=>item.embedding)) : [];
+    pcaPoints=items.map((item,i)=>({x:coords[i][0],y:coords[i][1],item}));
+    mapMessage='The index is empty. Add a vector below.';
+    $('statsLabel').textContent=items.length;
+  } catch (error) {
+    pcaPoints=[]; $('statsLabel').textContent='—'; mapMessage='Vector server unavailable';
   }
-  vx.shadowBlur=0;vx.font='8px monospace';vx.textAlign='center';
-  [['CS',0],['MATH',4],['FOOD',8],['SPORT',12]].forEach(([lbl,gi],i)=>{
-    vx.fillStyle=Object.values(COL)[i]+'77';vx.fillText(lbl,2+(gi+1.5)*bw,74);
-  });
-  vx.textAlign='left';
+  fitMap();
 }
+const formatTime=us=>us<1000 ? us+' μs' : (us/1000).toFixed(2)+' ms';
+async function runSearch() {
+  const query=$('qInput').value.trim();
+  if(!query) { $('queryStatus').textContent='Enter a concept to search.'; return; }
+  const emb=textToEmbedding(query), k=$('kSlider').value, metric=$('metric').value, algo=selAlgo;
+  const btn=$('queryForm').querySelector('.primary');
+  btn.disabled=true; $('queryStatus').textContent='Searching…';
+  try {
+    const data=await request('/search?'+new URLSearchParams({v:emb.join(','),k,metric,algo}));
+    searchResults=data.results; hitIds=new Set(searchResults.map(item=>item.id)); lastEmbedding=emb;
+    $('latBig').textContent=formatTime(data.latencyUs);
+    $('latSub').textContent=query+' · '+algo+' · '+metric+' · k = '+k;
+    $('queryStatus').textContent=searchResults.length+' matches for “'+query+'”.';
+    renderResults(); fitMap(); drawEmbedding();
+  } catch(error) { $('queryStatus').textContent=error.message; }
+  finally { btn.disabled=false; }
+}
+function renderResults() {
+  $('results').innerHTML=searchResults.map((item,i)=>{
+    const col=COL[item.category]||'#c1cabe';
+    return `<article class="rcard" data-id="${Number(item.id)}"><div class="rrank">MATCH ${String(i+1).padStart(2,'0')}</div>
+      <div class="rmeta">${escapeHtml(item.metadata)}</div><div class="rfoot">
+      <span class="rcat" style="color:${col};background:${col}18">${escapeHtml(names[item.category]||item.category)}</span>
+      <span class="rdist">d = ${item.distance.toFixed(5)}</span><button class="del" aria-label="Delete vector ${Number(item.id)}" onclick="deleteItem(${Number(item.id)})">×</button>
+      </div></article>`;
+  }).join('') || '<p class="empty">No matching vectors.</p>';
+  for (const row of $('results').children) {
+    row.onpointerenter=()=>{ hoverItem={id:Number(row.dataset.id)}; drawMap(); };
+    row.onpointerleave=()=>{ hoverItem=null; drawMap(); };
+  }
+}
+function drawEmbedding() {
+  const vc=$('vecCvs'), w=vc.clientWidth;
+  if (!lastEmbedding || !w) return;
+  $('embeddingHint').hidden=true;
+  vc.width=w; const c=vc.getContext('2d'), bw=w/DIMS;
+  const colors=[COL.cs,COL.math,COL.food,COL.sports];
+  lastEmbedding.forEach((v,i)=>{
+    const h=v*50; c.fillStyle=colors[Math.floor(i/4)]; c.fillRect(i*bw+2,59-h,bw-4,h);
+  });
+  c.textAlign='center'; c.font='10px Consolas, monospace'; c.fillStyle='#bcc3b9';
+  ['CS','MATH','FOOD','SPORT'].forEach((label,i)=>c.fillText(label,(i*4+2)*bw,74));
+}
+new ResizeObserver(drawEmbedding).observe($('vecCvs').parentElement);
 
 async function runBenchmark() {
-  const text=document.getElementById('qInput').value.trim()||'binary tree algorithm';
-  const emb=textToEmbedding(text),metric=document.getElementById('metric').value;
+  const query=$('qInput').value.trim() || 'binary tree algorithm';
+  const emb=textToEmbedding(query), k=$('kSlider').value, metric=$('metric').value;
   try {
-    const r=await fetch(`${API}/benchmark?v=${emb.join(',')}&k=5&metric=${metric}`);
-    const d=await r.json();
-    document.getElementById('benchSec').style.display='block';
-    const mx=Math.max(d.bruteforceUs,d.kdtreeUs,d.hnswUs,1);
-    document.getElementById('benchBars').innerHTML=[
-      {lbl:'Brute Force',us:d.bruteforceUs,col:'#f38ba8'},
-      {lbl:'KD-Tree',    us:d.kdtreeUs,    col:'#89dceb'},
-      {lbl:'HNSW',       us:d.hnswUs,      col:'#b388ff'},
-    ].map(({lbl,us,col})=>{
-      const pct=Math.max((us/mx)*100,2),disp=us<1000?us+' μs':(us/1000).toFixed(2)+' ms';
-      return `<div class="brow"><div class="blabel"><span style="color:${col}">${lbl}</span><span style="color:var(--muted)">${disp}</span></div><div class="btrack"><div class="bfill" style="width:${pct}%;background:${col}"></div></div></div>`;
-    }).join('');
-  } catch(_) {}
+    const data=await request('/benchmark?'+new URLSearchParams({v:emb.join(','),k,metric}));
+    const rows=[['HNSW',data.hnswUs,COL.cs],['KD-Tree',data.kdtreeUs,COL.math],['Brute force',data.bruteforceUs,COL.food]];
+    const max=Math.max(...rows.map(row=>row[1]),1);
+    $('benchBars').innerHTML=rows.map(([name,us,color])=>`<div class="brow"><div class="blabel"><span>${name}</span><span>${formatTime(us)}</span></div><div class="btrack"><div class="bfill" style="width:${Math.max(1,us/max*100)}%;background:${color}"></div></div></div>`).join('');
+    $('benchStatus').textContent=query+' · '+metric+' · k = '+k; $('benchSec').hidden=false;
+  } catch(error) { $('benchStatus').textContent=error.message; $('benchSec').hidden=true; }
 }
-
 async function loadHNSW() {
   try {
-    const r=await fetch(API+'/hnsw-info'), d=await r.json();
-    const maxN=d.nodesPerLayer[0]||1;
-    document.getElementById('layers').innerHTML=d.nodesPerLayer.map((cnt,lyr)=>{
-      const pct=Math.max((cnt/maxN)*100,2),edg=d.edgesPerLayer[lyr]||0;
-      return `<div class="lrow"><div class="lnum">L${lyr}</div><div class="ltrack"><div class="lfill" style="width:${pct}%"></div></div><div class="lcount">${cnt}n · ${edg}e</div></div>`;
-    }).join('')||'<div style="color:var(--muted);font-size:11px">Empty</div>';
-  } catch(_) {}
+    const d=await request('/hnsw-info'), max=d.nodesPerLayer[0] || 1;
+    graphEdges=d.edges.filter(edge=>edge.lyr===0);
+    $('layers').innerHTML=d.nodesPerLayer.map((count,i)=>`<div class="lrow"><span>L${i}</span><div class="ltrack"><div class="lfill" style="width:${100*count/max}%"></div></div><span class="lcount">${count}n · ${d.edgesPerLayer[i]}e</span></div>`).join('') || 'The index is empty.';
+    drawMap();
+  } catch(error) { $('layers').textContent=error.message; }
 }
-
+async function refreshIndex() { await Promise.all([loadItems(), loadHNSW()]); }
 async function addVector() {
-  const meta=document.getElementById('addMeta').value.trim(),cat=document.getElementById('addCat').value;
-  if(!meta)return;
-  const emb=textToEmbedding(meta+' '+cat);
+  const metadata=$('addMeta').value.trim(), category=$('addCat').value;
+  if (!metadata) { $('vectorStatus').textContent='Enter a description.'; return; }
+  const button=$('vectorForm').querySelector('button'); button.disabled=true;
   try {
-    await fetch(API+'/insert',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({metadata:meta,category:cat,embedding:emb})});
-    document.getElementById('addMeta').value='';
-    await loadItems();loadHNSW();
-  } catch(_) {}
+    await post('/insert',{metadata, category, embedding:textToEmbedding(metadata+' '+category)});
+    $('addMeta').value=''; $('vectorStatus').textContent='Vector added.'; await refreshIndex();
+  } catch(error) { $('vectorStatus').textContent=error.message; }
+  finally { button.disabled=false; }
 }
-
 async function deleteItem(id) {
   try {
-    await fetch(`${API}/delete/${id}`,{method:'DELETE'});
-    searchResults=searchResults.filter(r=>r.id!==id);hitIds.delete(id);
-    renderResults(searchResults);await loadItems();loadHNSW();
-  } catch(_) {}
+    await request('/delete/'+id,{method:'DELETE'});
+    searchResults=searchResults.filter(item=>item.id!==id); hitIds.delete(id);
+    $('queryStatus').textContent='Vector removed.'; renderResults(); await refreshIndex();
+  } catch(error) { $('queryStatus').textContent=error.message; }
 }
-
-// ════════════════════════════════════════════════════════════
-//  DOCUMENT MANAGEMENT
-// ════════════════════════════════════════════════════════════
 async function checkOllamaStatus() {
+  const badge=$('ollamaBadge');
   try {
-    const r=await fetch(API+'/status'), d=await r.json();
-    const badge=document.getElementById('ollamaBadge');
-    const box=document.getElementById('ollamaStatus');
-    if (d.ollamaAvailable) {
-      badge.className='badge ok'; badge.textContent='OLLAMA ✓';
-      box.className='ollama-status ok';
-      box.innerHTML=`<span style="color:var(--green)">● Online</span><br>`+
-        `Embed: <span style="color:var(--accent)">${d.embedModel}</span><br>`+
-        `Generate: <span style="color:var(--accent)">${d.genModel}</span><br>`+
-        `Dims: <span style="color:var(--muted)">${d.docDims||'(first insert sets this)'}</span><br>`+
-        `Documents: <span style="color:var(--text)">${d.docCount}</span>`;
-    } else {
-      badge.className='badge err'; badge.textContent='OLLAMA ✗';
-      box.className='ollama-status err';
-      box.innerHTML=`<span style="color:var(--red)">● Offline</span><br><br>`+
-        `To enable RAG features:<br>`+
-        `<span style="color:var(--muted)">1. Install from ollama.com<br>`+
-        `2. ollama pull nomic-embed-text<br>`+
-        `3. ollama pull llama3.2</span>`;
-    }
-  } catch(_) {}
+    const data=await request('/status');
+    badge.className=data.ollamaAvailable?'ok':'err';
+    badge.textContent=data.ollamaAvailable?'Ollama online':'Ollama offline';
+    $('ollamaStatus').textContent=data.ollamaAvailable
+      ? 'Embedding model · '+data.embedModel+'　/　Generation model · '+data.genModel
+      : 'Start Ollama and load '+data.embedModel+' and '+data.genModel+' to embed documents and ask questions.';
+  } catch(error) { badge.className='err'; badge.textContent='Server offline'; $('ollamaStatus').textContent=error.message; }
 }
-
 async function insertDocument() {
-  const title=document.getElementById('docTitle').value.trim();
-  const text=document.getElementById('docText').value.trim();
-  const btn=document.getElementById('insertDocBtn');
-  const status=document.getElementById('insertStatus');
-  if(!title||!text){status.textContent='⚠ Need both a title and text.';return;}
-
-  btn.disabled=true; btn.textContent='Embedding…';
-  status.innerHTML='<span style="color:var(--muted)">Calling Ollama nomic-embed-text…</span>';
-
+  const title=$('docTitle').value.trim(), text=$('docText').value.trim(), btn=$('insertDocBtn');
+  if (!title || !text) { $('insertStatus').textContent='Enter a title and document text.'; return; }
+  btn.disabled=true; btn.textContent='Embedding…'; $('insertStatus').textContent='';
   try {
-    const r=await fetch(API+'/doc/insert',{
-      method:'POST', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({title,text})
-    });
-    const d=await r.json();
-    if (d.error) {
-      status.innerHTML=`<span style="color:var(--red)">✗ ${d.error}</span>`;
-    } else {
-      status.innerHTML=`<span style="color:var(--green)">✓ Inserted ${d.chunks} chunk(s) · ${d.dims}D embeddings</span>`;
-      document.getElementById('docTitle').value='';
-      document.getElementById('docText').value='';
-
-          // Insert a 16D fake vector into the visualizer DB so it shows up on the map
-          const emb16 = textToEmbedding(title + ' ' + text);
-          fetch(API+'/insert', {
-            method:'POST', headers:{'Content-Type':'application/json'},
-            body:JSON.stringify({metadata: title, category: 'doc', embedding: emb16})
-          }).then(() => { loadItems().then(loadHNSW); });
-
-      loadDocList(); checkOllamaStatus();
-    }
-  } catch(_) {
-    status.innerHTML='<span style="color:var(--red)">✗ Server error</span>';
-  }
-  btn.disabled=false; btn.textContent='⚡ EMBED & INSERT';
+    const data=await post('/doc/insert',{title,text});
+    $('docForm').reset();
+    $('insertStatus').textContent='Stored '+data.chunks+' chunk(s) with '+data.dims+' dimensions.';
+    try {
+      await post('/insert',{metadata:title,category:'doc',embedding:textToEmbedding(title+' '+text)});
+      await refreshIndex();
+    } catch { $('insertStatus').textContent+=' The map preview could not be added.'; }
+  } catch(error) { $('insertStatus').textContent=error.message; }
+  finally { btn.disabled=false; btn.textContent='Embed document'; loadDocList(); checkOllamaStatus(); }
 }
-
 async function loadDocList() {
   try {
-    const r=await fetch(API+'/doc/list'), docs=await r.json();
-    document.getElementById('docCountLabel').textContent=docs.length;
-    if (!docs.length) {
-      document.getElementById('docList').innerHTML='<div style="color:var(--muted);font-size:11px">No documents yet.</div>';
-      return;
-    }
-    document.getElementById('docList').innerHTML=docs.map(d=>`
-      <div class="dcard">
-        <div class="dcard-title">${d.title}</div>
-        <div class="dcard-preview">${d.preview}</div>
-        <div class="dcard-foot">
-          <span class="dcard-words">${d.words} words</span>
-          <button class="del" onclick="deleteDoc(${d.id})">✕</button>
-        </div>
-      </div>`).join('');
-  } catch(_) {}
+    const docs=await request('/doc/list'); $('docCountLabel').textContent=docs.length;
+    $('docList').innerHTML=docs.map(doc=>`<article class="dcard"><h3 class="dcard-title">${escapeHtml(doc.title)}</h3>
+      <p class="dcard-preview">${escapeHtml(doc.preview)}</p><div class="dcard-foot"><span class="dcard-words">${doc.words} words</span>
+      <button class="del" aria-label="Delete chunk ${Number(doc.id)}" onclick="deleteDoc(${Number(doc.id)})">×</button></div></article>`).join('')
+      || '<p class="empty">Add a document to see its indexed chunks here.</p>';
+  } catch(error) { $('docList').textContent=error.message; $('docCountLabel').textContent='—'; }
 }
-
 async function deleteDoc(id) {
-  try {
-    await fetch(`${API}/doc/delete/${id}`,{method:'DELETE'});
-    loadDocList(); checkOllamaStatus();
-  } catch(_) {}
+  try { await request('/doc/delete/'+id,{method:'DELETE'}); await loadDocList(); }
+  catch(error) { $('docList').textContent=error.message; }
 }
-
-// ════════════════════════════════════════════════════════════
-//  RAG  — Ask AI
-// ════════════════════════════════════════════════════════════
-document.getElementById('ragQuestion').addEventListener('keydown',e=>{
-  if(e.key==='Enter'&&e.ctrlKey)askAI();
-});
-
 async function askAI() {
-  const question=document.getElementById('ragQuestion').value.trim();
-  if(!question)return;
-  const k=parseInt(document.getElementById('ragK').value);
-  const btn=document.getElementById('askBtn');
+  const question=$('ragQuestion').value.trim(), btn=$('askBtn'), history=$('chatHistory');
+  if(!question || btn.disabled) return;
   btn.disabled=true; btn.textContent='Thinking…';
-
-  const history=document.getElementById('chatHistory');
-  // Clear previous conversation
-  history.innerHTML='';
-
-  // Show question bubble
-  const qDiv=document.createElement('div'); qDiv.className='chat-q';
-  qDiv.textContent=question; history.appendChild(qDiv);
-
-  // Show thinking indicator
-  const thinkDiv=document.createElement('div'); thinkDiv.className='thinking';
-  thinkDiv.innerHTML='<div class="spinner"></div>Retrieving context & generating answer…';
-  history.appendChild(thinkDiv);
-  history.scrollTop=history.scrollHeight;
-
-  // Update the scatter plot visualizer in the background using the real 768D DB
-  fetch(API+'/doc/search', {
-    method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({question, k})
-  })
-  .then(res=>res.json())
-  .then(data => {
-    if (data.contexts && data.contexts.length > 0) {
-      hitIds = new Set();
-      let sx=0, sy=0, sw=0;
-      data.contexts.forEach((ctx, i) => {
-        // Match the RAG chunk title back to the visualizer document metadata
-        const pt = pcaPoints.find(p => p.item.category === 'doc' && ctx.title.startsWith(p.item.metadata));
-        if (pt) {
-          hitIds.add(pt.item.id);
-          const w = 1/(i+1); sx += pt.x*w; sy += pt.y*w; sw += w;
-        }
-      });
-      if (sw > 0) queryPt = {x: sx/sw + (Math.random()-.5)*.015, y: sy/sw + (Math.random()-.5)*.015};
-    } else {
-      hitIds = new Set();
-      // Fallback: If no RAG docs match, visually move the star to the 16D semantic space anyway!
-      const emb16 = textToEmbedding(question);
-      fetch(`${API}/search?v=${emb16.join(',')}&k=3&metric=cosine&algo=hnsw`)
-        .then(res2=>res2.json())
-        .then(data2 => {
-          if (data2.results && data2.results.length>0) {
-            let sx=0,sy=0,sw=0;
-            for (let i=0;i<Math.min(3,data2.results.length);i++) {
-              const pt=pcaPoints.find(p=>p.item.id===data2.results[i].id);
-              if(pt){const w=1/(i+1);sx+=pt.x*w;sy+=pt.y*w;sw+=w;}
-            }
-            if(sw>0) queryPt={x:sx/sw+(Math.random()-.5)*.015,y:sy/sw+(Math.random()-.5)*.015};
-          }
-        }).catch(()=>{});
-    }
-  }).catch(()=>{});
-
+  const q=document.createElement('p'); q.className='chat-q'; q.textContent=question;
+  const out=document.createElement('div'); out.className='thinking'; out.textContent='Retrieving sources and generating an answer…';
+  history.replaceChildren(q,out);
   try {
-    const r=await fetch(API+'/doc/ask',{
-      method:'POST', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({question,k})
-    });
-    const d=await r.json();
-    thinkDiv.remove();
-
-    const aDiv=document.createElement('div'); aDiv.className='chat-a';
-
-    if (d.error) {
-      aDiv.innerHTML=`<div class="chat-a-label">ERROR</div><div class="chat-a-text" style="color:var(--red)">${d.error}</div>`;
-    } else {
-      // Build answer block with typewriter
-      aDiv.innerHTML=`<div class="chat-a-label">🤖 ${d.model||'llm'}</div>`+
-        `<div class="chat-a-text" id="typeTarget"></div>`+
-        `<div class="chat-ctx">`+
-          `<div class="chat-ctx-label">RETRIEVED CONTEXT (${d.contexts.length} chunks)</div>`+
-          d.contexts.map((c,i)=>`<span class="ctx-chip" onclick="toggleCtx(${i})">#${i+1} ${c.title} · ${c.distance.toFixed(3)}</span>`+
-            `<div class="ctx-expand" id="ctx-${i}">${c.text}</div>`).join('')+
-        `</div>`;
-      history.appendChild(aDiv);
-
-      // Typewriter effect
-      const target=aDiv.querySelector('#typeTarget');
-      target.classList.add('typing');
-      const full=d.answer; let i=0;
-      const timer=setInterval(()=>{
-        if(i>=full.length){clearInterval(timer);target.classList.remove('typing');return;}
-        const chunk=full.slice(i,i+3); target.textContent+=chunk; i+=3;
-        history.scrollTop=history.scrollHeight;
-      },18);
-    }
-
-    if (!d.error) { /* already appended above */ }
-    else history.appendChild(aDiv);
-
-  } catch(e) {
-    thinkDiv.remove();
-    const err=document.createElement('div');err.className='chat-a';
-    err.innerHTML='<div class="chat-a-label">ERROR</div><div class="chat-a-text" style="color:var(--red)">Server error — is the backend running?</div>';
-    history.appendChild(err);
-  }
-
-  document.getElementById('ragQuestion').value='';
-  btn.disabled=false; btn.textContent='🤖 ASK AI';
-  history.scrollTop=history.scrollHeight;
+    const d=await post('/doc/ask',{question,k:Number($('ragK').value)});
+    const contexts=d.contexts || [];
+    lastEmbedding=textToEmbedding(question);
+    hitIds=new Set(pcaPoints.filter(p=>p.item.category==='doc' && contexts.some(c=>c.title===p.item.metadata || c.title.startsWith(p.item.metadata+' ['))).map(p=>p.item.id));
+    fitMap(); drawEmbedding();
+    out.className='chat-a';
+    out.innerHTML=`<div class="chat-a-label">${escapeHtml(d.model)}</div><p class="chat-a-text"></p><div class="chat-ctx">
+      <div class="chat-ctx-label">RETRIEVED SOURCES · ${contexts.length}</div>
+      ${contexts.map(c=>`<details><summary>${escapeHtml(c.title)} · ${c.distance.toFixed(3)}</summary><p>${escapeHtml(c.text)}</p></details>`).join('')}</div>`;
+    out.querySelector('.chat-a-text').textContent=d.answer; $('ragQuestion').value='';
+  } catch(error) { out.textContent=error.message; }
+  finally { btn.disabled=false; btn.textContent='Ask AI'; }
 }
-
-function toggleCtx(i) {
-  const el=document.getElementById('ctx-'+i);
-  el.style.display=el.style.display==='block'?'none':'block';
+for(const [id,action] of [['queryForm',runSearch],['vectorForm',addVector],['docForm',insertDocument],['askForm',askAI]]) {
+  $(id).addEventListener('submit',event=>{ event.preventDefault(); action(); });
 }
-
-// ════════════════════════════════════════════════════════════
-//  BOOT
-// ════════════════════════════════════════════════════════════
-resize(); drawFrame();
-loadItems().then(loadHNSW);
-checkOllamaStatus();
+$('ragQuestion').addEventListener('keydown',event=>{
+  if(event.key==='Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); $('askForm').requestSubmit(); }
+});
+refreshIndex(); checkOllamaStatus();
 </script>
 </body>
 </html>

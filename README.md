@@ -11,9 +11,9 @@ Implements **HNSW**, **KD-Tree**, and **Brute Force** search algorithms side-by-
 
 | Feature | Description |
 |---|---|
-| **3 Search Algorithms** | HNSW (production-grade), KD-Tree, Brute Force — run all three and compare speed |
+| **3 Search Algorithms** | HNSW, KD-Tree, Brute Force — run all three and compare speed |
 | **3 Distance Metrics** | Cosine similarity, Euclidean distance, Manhattan distance |
-| **16D Demo Vectors** | 20 pre-loaded semantic vectors across 4 categories (CS, Math, Food, Sports) |
+| **16D Demo Vectors** | 64 starter vectors across 4 categories (CS, Math, Food, Sports) |
 | **2D PCA Scatter Plot** | Live visualization of semantic space — watch clusters form |
 | **Real Document Embedding** | Paste any text → Ollama embeds it with `nomic-embed-text` (768D) |
 | **RAG Pipeline** | Ask questions about your documents → HNSW retrieves context → local LLM answers |
@@ -48,11 +48,12 @@ Answer
 
 ## Prerequisites
 
-You need **3 things** installed on your Windows laptop:
+Install the following tools on Windows:
 
 1. **MSYS2** (gives you g++ compiler)
 2. **Git**
-3. **Ollama** (runs the local AI models)
+3. **Ollama** (for document embeddings and AI answers)
+4. **Node.js 22 LTS or newer** with npm (for building the Next.js frontend)
 
 ---
 
@@ -71,7 +72,7 @@ pacman -Syu
 *(Close and reopen the terminal if it asks you to)*
 
 ```bash
-pacman -S mingw-w64-ucrt-x86_64-gcc
+pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-sqlite3
 ```
 
 5. Add g++ to your Windows PATH:
@@ -144,7 +145,7 @@ cd VectorDB
 Inside the `VectorDB` folder, run:
 
 ```powershell
-g++ -std=c++17 -O2 main.cpp -o db -lws2_32
+g++ -std=c++17 -O2 main.cpp -o db -lsqlite3 -lws2_32
 ```
 
 This produces `db.exe`. It takes about 10–20 seconds.
@@ -155,6 +156,17 @@ This produces `db.exe`. It takes about 10–20 seconds.
 > - Takes too long? Remove `-O2` for faster (but slower executable) compile
 
 ---
+
+### Build the Next.js frontend
+
+Run these commands in the repository root before starting the C++ server. The build writes the production frontend to `out/`. The server serves those files and the vector API on the same port. It falls back to the original `index.html` if the export is absent.
+
+```powershell
+npm.cmd ci
+npm.cmd run build
+```
+
+For live editing, start the C++ server and run `npm.cmd run dev` in a second terminal. Open http://localhost:3000. Development requests go to http://127.0.0.1:8080 by default. To use another backend during development, set `$env:NEXT_PUBLIC_VECTOR_API = 'http://127.0.0.1:8081'` before starting Next.js. Leave this variable unset for a same-origin production build.
 
 ### Step 6 — Run Everything
 
@@ -169,14 +181,9 @@ ollama serve
 ./db
 ```
 
-You should see:
-```
-=== VectorDB Engine ===
-http://localhost:8080
-20 demo vectors | 16 dims | HNSW+KD-Tree+BruteForce
-Ollama: ONLINE
-  embed model: nomic-embed-text  gen model: llama3.2
-```
+For a different port and a loopback-only listener, run `.\db.exe 8082 127.0.0.1` and open http://127.0.0.1:8082. Run the executable from the repository root so it can find the exported frontend.
+
+The startup line prints the selected port, database path and context limit.
 
 **Open your browser** and go to:
 ```
@@ -185,45 +192,39 @@ http://localhost:8080
 
 ---
 
-## Using the Application
+## Using the application
 
-### Tab 1: Search (Demo Vectors)
-
-- Type any concept in the search box: `binary tree`, `sushi`, `basketball`, `calculus`
-- Choose your algorithm: **HNSW**, **KD-Tree**, or **Brute Force**
-- Choose distance metric: **Cosine**, **Euclidean**, or **Manhattan**
-- Click **⚡ SEARCH** — results appear with distances, the matching point glows on the scatter plot
-- Click **▶ COMPARE ALL ALGOS** to run all 3 algorithms and compare their speed
-
-**The scatter plot** shows all 20 vectors projected to 2D using PCA. Notice how the 4 semantic categories (CS, Math, Food, Sports) form distinct clusters — this is what "semantic similarity" looks like visually.
-
-### Tab 2: Documents (Real Embeddings)
-
-This uses Ollama to generate **real 768-dimensional embeddings** from any text.
-
-1. Type a title (e.g., `Operating Systems Notes`)
-2. Paste any text — lecture notes, textbook paragraphs, Wikipedia articles
-3. Click **⚡ EMBED & INSERT**
-4. Long documents are automatically split into overlapping 250-word chunks
-5. Each chunk gets its own embedding and is stored in a separate HNSW index
-
-### Tab 3: Ask AI (RAG Pipeline)
-
-1. Make sure you have inserted some documents in Tab 2 first
-2. Type a question about your documents
-3. Click **🤖 ASK AI**
-
-What happens behind the scenes:
-```
-1. Your question → embedded with nomic-embed-text (768D vector)
-2. HNSW search → finds 3 most semantically similar chunks
-3. Retrieved chunks → sent as context to llama3.2
-4. llama3.2 → generates an answer based only on your documents
-```
-
-The answer streams in with a typewriter effect. Click the **context chips** to see exactly which chunks the AI used.
+- **Explorer** opens with a live example query. Change the query, algorithm, distance metric or neighbor count and press Enter to search. Select any match, point or collection record to inspect its description and embedding. Drag the map to pan, use its zoom controls, or toggle HNSW graph links.
+- **Add vector** inserts a 16-dimensional demo vector. A record’s detail dialog also supports deletion. Open **Index diagnostics** to benchmark the current query, inspect HNSW layers and view the query embedding.
+- **Documents** embeds text through Ollama and lists its stored chunks. Each indexed document also gets a 16-dimensional preview on the explorer map.
+- **Ask AI** retrieves the requested number of chunks and sends them to the local model. Expand a retrieved source to read the underlying text.
 
 ---
+
+## Database and model settings
+
+The first launch seeds 64 illustrative 16-dimensional vectors across four categories. The engine stores vectors, document text, embeddings and IDs in `data/singularity.sqlite3`. Restart from the same working directory to reopen it. To choose a database explicitly, run:
+
+```powershell
+.\db.exe 8083 127.0.0.1 D:\Projects\Singularity\data\singularity.sqlite3
+```
+
+The previous engine kept data only in its running process. A new SQLite file starts with the demo collection. Database files are ignored by Git. Search indexes are rebuilt in RAM on first use after a restart. The explorer loads the collection and graph into the browser, so available memory and rendering time still matter for large indexes.
+
+Use `POST /insert/batch` with `{"items":[...]}` to add up to 1,024 vectors in one transaction. Each item has the same fields as `POST /insert`. A failed batch commits zero rows. Document indexing embeds overlapping 250-word chunks in batches of up to 16, then commits all chunks and the optional 16-dimensional map preview together.
+
+Ask AI defaults to eight candidate chunks and a requested **16,384-token window**. The controls can request up to 32 chunks and select a smaller window per question. To configure the default and maximum window for this engine process:
+
+```powershell
+$env:SINGULARITY_CONTEXT = '32768'
+.\db.exe 8083 127.0.0.1
+```
+
+The engine accepts 2,048–131,072 tokens. The usable window depends on the Ollama model and available memory. The prompt builder budgets conservatively by UTF-8 bytes, reserves space for the model template and up to 1,024 generated tokens, and returns only the excerpts actually sent. The response includes Ollama's reported prompt and answer token counts.
+
+The moon/sun control in the header changes the frontend theme. It follows the system preference until you choose a theme, then remembers your choice in this browser.
+
+To run the integration checks against a disposable SQLite database, use `python tests/engine_smoke.py .\db.exe`. Add `--ollama` to exercise actual embedding, source retrieval and generation with the installed local models.
 
 ## REST API Reference
 
@@ -248,7 +249,7 @@ The server exposes a full REST API at `http://localhost:8080`.
 | `POST` | `/doc/insert` | `{"title":"...","text":"..."}` | Embed and store document |
 | `GET` | `/doc/list` | — | List all stored documents |
 | `DELETE` | `/doc/delete/:id` | — | Delete document chunk |
-| `POST` | `/doc/ask` | `{"question":"...","k":3}` | RAG: retrieve + generate |
+| `POST` | `/doc/ask` | `{"question":"...","k":8,"contextWindow":16384}` | RAG: retrieve + generate |
 | `GET` | `/status` | — | Ollama status and model info |
 
 ### Example: Search via curl
@@ -271,25 +272,16 @@ curl -X POST http://localhost:8080/doc/ask `
 
 ```
 VectorDB/
-├── main.cpp        ← C++ backend (HNSW, KD-Tree, BruteForce, REST API, RAG)
+├── main.cpp        ← HTTP routes, configuration and engine startup
+├── engine/         ← SQLite storage, search indexes, seed data and Ollama integration
+├── vendor/         ← Pinned nlohmann/json header
 ├── httplib.h       ← Single-header HTTP server library (cpp-httplib)
-├── index.html      ← Frontend (PCA scatter plot, chat UI, benchmark)
+├── app/            ← Next.js entry point, layout and workspace styles
+├── components/     ← Map, search, library and AI views
+├── lib/            ← API client, demo embeddings and PCA
+├── index.html      ← Original standalone frontend
 └── README.md       ← This file
 ```
-
-### Architecture (main.cpp)
-
-```
-BruteForce          O(N·d)      Exact, baseline
-KDTree              O(log N)    Exact, axis-aligned partitioning
-HNSW                O(log N)    Approximate, multilayer small-world graph
-
-VectorDB            Unified interface over all 3 (16D demo vectors)
-DocumentDB          HNSW-only index for real Ollama embeddings (768D)
-OllamaClient        HTTP client → /api/embeddings + /api/generate
-```
-
----
 
 ## Algorithm Deep Dive
 
@@ -333,9 +325,9 @@ If llama3.2 is too slow on your laptop, switch to the 1B model:
 ollama pull llama3.2:1b
 ```
 
-Then edit [main.cpp](main.cpp) line where `genModel` is set:
+Then change the `genModel` value in [the Ollama client](engine/rag.hpp).
 ```cpp
-std::string genModel = "llama3.2:1b";   // change this
+const std::string embedModel = "nomic-embed-text", genModel = "llama3.2:1b";
 ```
 Recompile and restart.
 
