@@ -6,21 +6,18 @@ import { Moon, Sun } from 'lucide-react';
 export default function ThemeToggle() {
   const [dark, setDark] = useState(false);
   useEffect(() => {
-    const system = window.matchMedia('(prefers-color-scheme: dark)');
     const sync = () => {
       let choice;
       try {
         choice = localStorage.getItem('singularity-theme');
       } catch {}
-      const next = choice === 'dark' || (choice !== 'light' && system.matches);
+      const next = choice !== 'light';
       document.documentElement.dataset.theme = next ? 'dark' : 'light';
       setDark(next);
     };
     sync();
-    system.addEventListener('change', sync);
     window.addEventListener('storage', sync);
     return () => {
-      system.removeEventListener('change', sync);
       window.removeEventListener('storage', sync);
     };
   }, []);

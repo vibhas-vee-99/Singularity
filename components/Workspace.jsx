@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Activity, BookOpen, Orbit, RefreshCw, ScanLine, Sparkles } from 'lucide-react';
-import { request } from '../lib/api';
-import { embed } from '../lib/vectors';
+import { post, request } from '../lib/api';
 import Explorer from './Explorer';
+import DocumentMap from './DocumentMap';
 import ThemeToggle from './ThemeToggle';
 import { Assistant, Documents } from './Knowledge';
 
@@ -23,9 +23,27 @@ export default function Workspace() {
     [error, setError] = useState('');
   const [status, setStatus] = useState(null),
     [search, setSearch] = useState(null),
-    [ragMap, setRagMap] = useState(null);
+    [answerMap, setAnswerMap] = useState(null);
+  const [startingOllama, setStartingOllama] = useState(false);
+  const [ollamaError, setOllamaError] = useState('');
+  const [mapMode, setMapMode] = useState('documents');
+  const [answerVersion, setAnswerVersion] = useState(0);
   const version = useRef(0),
     statusId = useRef(0);
+  const masthead = useRef(null);
+  useEffect(() => {
+    const root = document.documentElement;
+    const measure = () => {
+      root.style.setProperty('--mast-height', masthead.current.offsetHeight + 'px');
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(masthead.current);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty('--mast-height');
+    };
+  }, []);
   const refreshIndex = useCallback(async () => {
     const id = ++version.current;
     setLoading(true);
@@ -69,27 +87,39 @@ export default function Workspace() {
   useEffect(() => {
     refreshStatus();
   }, [tab, refreshStatus]);
-  function onAnswer(question, contexts) {
-    const records = items.filter(
-      (item) =>
-        item.category === 'doc' &&
-        contexts.some((c) => c.title === item.metadata || c.title.startsWith(item.metadata + ' [')),
-    );
-    setRagMap({ embedding: embed(question), results: records });
+  async function startOllama() {
+    setStartingOllama(true);
+    setOllamaError('');
+    try {
+      await post('/ollama/start', {});
+    } catch (e) {
+      setOllamaError(e.message);
+    } finally {
+      await refreshStatus();
+      setStartingOllama(false);
+    }
   }
-  function updateSearch(value) {
-    setRagMap(null);
-    setSearch(value);
+  function onAnswer(question, contexts) {
+    setAnswerMap({ question, contexts });
+    setAnswerVersion((v) => v + 1);
+    setMapMode('documents');
   }
   return (
     <>
       <a className="skip" href="#main">
         Skip to content
       </a>
-      <header className="masthead">
+      <header className="masthead" ref={masthead}>
         <div className="mast-inner">
           <a className="brand" href="#explorer" aria-label="Singularity home">
-            <img className="brand-mark" src="/eclipse-logo.png" width="38" height="38" alt="" />
+            <span className="black-hole-logo" aria-hidden="true">
+              <span className="black-hole-light">
+                <span className="black-hole-art">
+                  <span className="black-hole-accretion" />
+                </span>
+                <span className="black-hole-rays" />
+              </span>
+            </span>
             Singularity
           </a>
           <nav aria-label="Workspace navigation">
@@ -135,17 +165,40 @@ export default function Workspace() {
             </button>
           </div>
         )}
-        <div hidden={tab !== 'explorer'}>
-          <Explorer
-            items={items}
-            graph={graph}
-            loading={loading}
-            ready={ready}
-            refresh={refreshIndex}
-            search={search}
-            setSearch={updateSearch}
-            mapSearch={ragMap || search}
-          />
+        <div className="explorer-page" hidden={tab !== 'explorer'}>
+          <div className="map-toolbar">
+            <div className="map-mode" role="group" aria-label="Explorer view">
+              <button
+                aria-pressed={mapMode === 'documents'}
+                onClick={() => setMapMode('documents')}
+              >
+                Document search
+              </button>
+              <button aria-pressed={mapMode === 'vectors'} onClick={() => setMapMode('vectors')}>
+                Vector index
+              </button>
+            </div>
+          </div>
+          <div hidden={mapMode !== 'documents'}>
+            <DocumentMap
+              key={answerVersion}
+              items={items}
+              ready={ready}
+              initialResult={answerMap}
+            />
+          </div>
+          {mapMode === 'vectors' && (
+            <Explorer
+              items={items}
+              graph={graph}
+              loading={loading}
+              ready={ready}
+              refresh={refreshIndex}
+              search={search}
+              setSearch={setSearch}
+              mapSearch={search}
+            />
+          )}
         </div>
         <div hidden={tab !== 'documents'}>
           <Documents visible={tab === 'documents'} status={status} refreshIndex={refreshIndex} />
@@ -159,12 +212,18 @@ export default function Workspace() {
           <Activity size={14} />
           Local vector engine
         </span>
-        <span>
-          {status
-            ? status.ollamaAvailable
-              ? 'Ollama online'
-              : 'Ollama offline'
-            : 'Model status unavailable'}
+        <div className="ollama-controls">
+          {ollamaError && !status?.ollamaAvailable && <span role="alert">{ollamaError}</span>}
+          <span role="status">
+            {startingOllama ? 'Starting Ollama…'
+              : status?.ollamaAvailable ? 'Ollama online'
+              : status ? 'Ollama offline' : 'Model status unavailable'}
+          </span>
+          {status?.canStartOllama && !status.ollamaAvailable && (
+            <button type="button" className="button ollama-start" onClick={startOllama} disabled={startingOllama}>
+              Start Ollama
+            </button>
+          )}
           <button
             className="icon-btn"
             aria-label="Refresh engine status"
@@ -175,7 +234,7 @@ export default function Workspace() {
           >
             <RefreshCw size={13} />
           </button>
-        </span>
+        </div>
       </footer>
     </>
   );

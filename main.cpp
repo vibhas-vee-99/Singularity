@@ -1,4 +1,4 @@
-#include "engine/rag.hpp"
+#include "engine/ollama_start.hpp"
 #include <charconv>
 #include <chrono>
 #include <climits>
@@ -49,7 +49,7 @@ Embedding demoVector(const Json &j) {
 struct Query {
     Embedding vector;
     std::string algo, metric;
-    int k;
+    int k, ef;
 };
 Query query(const Request &req) {
     std::string csv = req.get_param_value("v");
@@ -58,10 +58,24 @@ Query query(const Request &req) {
         return req.has_param(name) ? req.get_param_value(name) : std::string(fallback);
     };
     return {demoVector(values), get("algo", "hnsw"), get("metric", "cosine"),
-            number(get("k", "5"), 1, 1024, "k")};
+            number(get("k", "5"), 1, 1024, "k"), number(get("ef", "64"), 1, 1024, "ef")};
 }
 Json record(const VectorItem &item) {
+    // Existing databases inserted the seed catalog first, in this order. Check
+    // both identity and metadata so a user's copy of a sample remains visible.
+    static const auto seeds = [] {
+        std::map<int, std::pair<std::string, std::string>> catalog;
+        int id = 0;
+        loadDemo([&](const auto &name, const auto &category, const auto &) {
+            catalog.emplace(++id, std::make_pair(name, category));
+        });
+        return catalog;
+    }();
+    auto seed = seeds.find(item.id);
+    bool isDemo = seed != seeds.end() && seed->second.first == item.metadata &&
+                  seed->second.second == item.category;
     return {{"id", item.id},
+            {"isDemo", isDemo},
             {"metadata", item.metadata},
             {"category", item.category},
             {"embedding", item.emb}};
@@ -75,6 +89,24 @@ template <class Work> auto timed(Work work) {
     auto result = work();
     auto us = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - start).count();
     return std::make_pair(std::move(result), us);
+}
+
+// Compare identical queries on a single SQLite snapshot. Recall uses the exact
+// ID set (distance ties in the baseline are ordered by ID).
+template <typename Report>
+void compareSearches(SearchIndex &index, const Embedding &query, int k, int ef, DistFn dist,
+                     Report report) {
+    index.prepareTree();
+    std::set<int> truth;
+    for (std::string name : {"bruteforce", "kdtree", "hnsw"}) {
+        auto [matches, us] = timed([&] { return index.find(query, k, name, dist, ef); });
+        size_t common = 0;
+        for (auto [distance, id] : matches) {
+            if (name == "bruteforce") truth.insert(id);
+            common += truth.count(id);
+        }
+        report(name, matches, us, common, truth.size());
+    }
 }
 
 void vectorRoutes(httplib::Server &server, Database &db) {
@@ -92,7 +124,7 @@ void vectorRoutes(httplib::Server &server, Database &db) {
         reply(res, db.transaction(false, [&] {
             auto &index = db.index();
             auto dist = distanceFor(q.metric);
-            auto [matches, us] = timed([&] { return index.find(q.vector, q.k, q.algo, dist); });
+            auto [matches, us] = timed([&] { return index.find(q.vector, q.k, q.algo, dist, q.ef); });
             Json hits = Json::array();
             for (auto [d, id] : matches) {
                 auto hit = record(index.rows().at(id));
@@ -132,9 +164,48 @@ void vectorRoutes(httplib::Server &server, Database &db) {
         reply(res, db.transaction(false, [&] {
             auto &index = db.index();
             Json out = {{"itemCount", index.rows().size()}};
-            for (std::string name : {"bruteforce", "kdtree", "hnsw"})
-                out[name + "Us"] = timed([&] { return index.find(q.vector, q.k, name, dist); }).second;
+            out["ef"] = std::max(q.k, q.ef);
+            compareSearches(index, q.vector, q.k, q.ef, dist,
+                [&](const std::string &name, const auto &matches, long long us, size_t common, size_t total) {
+                    out[name + "Us"] = us;
+                    Json ranks = Json::array();
+                    for (auto [distance, id] : matches)
+                        ranks.push_back({{"id", id}, {"metadata", index.rows().at(id).metadata},
+                                         {"distance", distance}});
+                    out["runs"][name] = {{"matches", ranks}, {"matched", common},
+                                         {"recall", total ? Json(double(common)/total) : Json(nullptr)}};
+                });
             return out;
+        }));
+    });
+    server.Post("/benchmark/suite", [&](const Request &req, Response &res) {
+        auto input = body(req);
+        auto &queries = input.at("queries");
+        if (!queries.is_array() || queries.empty() || queries.size() > 32)
+            throw std::invalid_argument("Supply 1 to 32 query embeddings");
+        std::vector<Embedding> vectors;
+        for (auto &entry : queries) vectors.push_back(demoVector(entry));
+        int k = integer(input, "k", 5, 1, 1024), ef = integer(input, "ef", 64, 1, 1024);
+        reply(res, db.transaction(false, [&] {
+            auto &index = db.index();
+            Json metrics = Json::object();
+            for (std::string metric : {"cosine", "euclidean", "manhattan"}) {
+                std::map<std::string, long long> times;
+                std::map<std::string, size_t> overlap;
+                size_t denominator = 0;
+                for (const auto &vector : vectors) {
+                    compareSearches(index, vector, k, ef, distanceFor(metric),
+                        [&](const std::string &name, const auto &, long long us, size_t common, size_t total) {
+                            times[name] += us;
+                            overlap[name] += common;
+                            if (name == "bruteforce") denominator += total;
+                        });
+                }
+                for (const auto &[name, us] : times)
+                    metrics[metric][name] = {{"meanUs", double(us)/vectors.size()},
+                        {"recall", denominator ? Json(double(overlap[name])/denominator) : Json(nullptr)}};
+            }
+            return Json{{"queries", vectors.size()}, {"ef", std::max(k, ef)}, {"k", k}, {"metrics", metrics}};
         }));
     });
     server.Get("/hnsw-info", [&](const Request &, Response &res) {
@@ -157,6 +228,53 @@ void vectorRoutes(httplib::Server &server, Database &db) {
 }
 
 void documentRoutes(httplib::Server &server, Database &db, Ollama &model, int contextLimit) {
+    const std::string importPath = "/doc/import/([a-f0-9]{32})";
+    server.Post(importPath + "/begin", [&](const Request &req, Response &res) {
+        std::string token = req.matches[1].str();
+        auto state = db.transaction(true, [&] {
+            db.beginImport(token);
+            return db.importState(token);
+        });
+        reply(res, {{"chunks", state.count}});
+    });
+    server.Post(importPath + "/batch", [&](const Request &req, Response &res) {
+        static std::mutex embeddingSlot;
+        std::lock_guard<std::mutex> lock(embeddingSlot);
+        auto input = body(req);
+        auto &parts = input.at("texts");
+        if (!parts.is_array() || parts.empty() || parts.size() > 4)
+            throw std::invalid_argument("Send one to four chunks per batch");
+        std::vector<std::string> texts;
+        for (const auto &part : parts) {
+            auto text = part.get<std::string>();
+            if (text.size() > 1800 || text.find_first_not_of(" \t\n\r") == std::string::npos)
+                throw std::invalid_argument("Each chunk must contain text and fit in 1800 UTF-8 bytes");
+            texts.push_back(std::move(text));
+        }
+        std::string token = req.matches[1].str();
+        int offset = integer(input, "offset", 0, 0, INT_MAX - 4);
+        auto state = db.transaction(false, [&] { return db.importState(token); });
+        if (state.count != offset || state.preview)
+            throw std::invalid_argument("Unexpected import offset");
+        auto vectors = model.embed(texts);
+        int count = db.transaction(true, [&] { return db.appendImport(token, offset, texts, vectors); });
+        reply(res, {{"chunks", count}});
+    });
+    server.Post(importPath + "/finish", [&](const Request &req, Response &res) {
+        auto input = body(req);
+        auto title = requiredText(input, "title");
+        if (title.size() > 1024) throw std::invalid_argument("Title exceeds 1024 UTF-8 bytes");
+        auto preview = demoVector(input.at("previewEmbedding"));
+        int count = number(input.at("chunks").dump(), 1, INT_MAX, "chunks");
+        auto state = db.transaction(true, [&] {
+            return db.finishImport(req.matches[1].str(), count, title, preview);
+        });
+        reply(res, {{"chunks", state.count}, {"dims", state.dims}, {"previewId", state.preview}});
+    });
+    server.Delete(importPath, [&](const Request &req, Response &res) {
+        db.transaction(true, [&] { db.discardImport(req.matches[1].str()); return true; });
+        reply(res, {{"ok", true}});
+    });
     server.Post("/doc/insert", [&](const Request &req, Response &res) {
         auto input = body(req);
         auto title = requiredText(input, "title");
@@ -177,12 +295,14 @@ void documentRoutes(httplib::Server &server, Database &db, Ollama &model, int co
         });
         reply(res, out);
     });
-    server.Get("/doc/list", [&](const Request &, Response &res) {
+    server.Get("/doc/list", [&](const Request &req, Response &res) {
+        int limit = req.has_param("limit") ? number(req.get_param_value("limit"), 1, 500, "limit") : -1;
+        int before = req.has_param("before") ? number(req.get_param_value("before"), 1, INT_MAX, "before") : 0;
         reply(res, db.transaction(false, [&] {
             Json docs = Json::array();
             db.listDocs([&](int id, const auto &title, const auto &preview, int words) {
                 docs.push_back({{"id", id}, {"title", title}, {"preview", preview}, {"words", words}});
-            });
+            }, limit, before);
             return docs;
         }));
     });
@@ -198,7 +318,9 @@ void documentRoutes(httplib::Server &server, Database &db, Ollama &model, int co
         auto input = body(req);
         Json sources = Json::array();
         for (auto &s : retrieve(requiredText(input, "question"), integer(input, "k", 8, 1, maxSources)))
-            sources.push_back({{"id", s.id}, {"title", s.title}, {"distance", s.distance}});
+            sources.push_back({{"id", s.id}, {"title", s.title}, {"distance", s.distance},
+                               {"previewId", s.previewId}, {"documentTitle", s.documentTitle},
+                               {"text", s.text}});
         reply(res, {{"contexts", sources}});
     });
     server.Post("/doc/ask", [&, retrieve, contextLimit](const Request &req, Response &res) {
@@ -230,6 +352,12 @@ int run(int argc, char **argv) {
     std::string path = argc > 3 ? argv[3] : "data/singularity.sqlite3";
     Database db(path);
     Ollama model;
+#ifdef _WIN32
+    OllamaStarter ollamaStarter;
+    const bool canStartOllama = host == "127.0.0.1" || host == "localhost" || host == "::1";
+#else
+    const bool canStartOllama = false;
+#endif
     httplib::Server server;
     server.set_payload_max_length(8 * 1024 * 1024);
     server.set_default_headers({{"Access-Control-Allow-Origin", "*"},
@@ -252,6 +380,21 @@ int run(int argc, char **argv) {
     });
     vectorRoutes(server, db);
     documentRoutes(server, db, model, window);
+#ifdef _WIN32
+    if (canStartOllama) {
+        server.Post("/ollama/start", [&](const Request &req, Response &res) {
+            auto origin = req.get_header_value("Origin");
+            auto portSuffix = port == 80 ? std::string() : ":" + std::to_string(port);
+            if (origin != "http://127.0.0.1" + portSuffix &&
+                origin != "http://localhost" + portSuffix && origin != "http://[::1]" + portSuffix) {
+                reply(res, {{"error", "Start Ollama from the local Singularity preview."}}, 403);
+                return;
+            }
+            ollamaStarter.start(model);
+            reply(res, {{"ok", true}});
+        });
+    }
+#endif
     server.Get("/stats", [&](const Request &, Response &res) {
         reply(res, {{"count", db.transaction(false, [&] { return db.vectorCount(); })},
                     {"dims", demoDims},
@@ -262,7 +405,8 @@ int run(int argc, char **argv) {
     server.Get("/status", [&](const Request &, Response &res) {
         bool available = model.online();
         reply(res, db.transaction(false, [&] {
-            return Json{{"ollamaAvailable", available}, {"embedModel", model.embedModel},
+            return Json{{"ollamaAvailable", available}, {"canStartOllama", canStartOllama},
+                        {"embedModel", model.embedModel},
                         {"genModel", model.genModel},   {"docCount", db.chunkCount()},
                         {"docDims", db.docDims()},      {"demoCount", db.vectorCount()},
                         {"demoDims", demoDims},         {"contextWindow", window},
@@ -271,6 +415,10 @@ int run(int argc, char **argv) {
         }));
     });
     server.set_mount_point("/", "./out");
+    server.set_file_request_handler([](const Request &req, Response &res) {
+        if (req.path == "/" || req.path == "/index.html")
+            res.set_header("Cache-Control", "no-cache");
+    });
     server.Get("/", [](const Request &, Response &res) {
         std::ifstream f("index.html");
         if (!f) {

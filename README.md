@@ -1,338 +1,179 @@
-# VectorDB — Build a Vector Database from Scratch in C++
+# Singularity
 
-A fully working **Vector Database** built from scratch in C++ with a web UI.  
-Implements **HNSW**, **KD-Tree**, and **Brute Force** search algorithms side-by-side, plus a **RAG pipeline** powered by a local LLM via Ollama.
+Singularity is a local document search and question-answering app built with **C++17, SQLite, Next.js, and Ollama**. Upload your own documents, see which passages match a question, and inspect the sources behind a generated answer. The vector explorer lets you compare HNSW, KD-Tree, and brute-force search in the same app.
 
-> Built as an educational project to show how production vector databases like Pinecone, Weaviate, and Chroma actually work under the hood.
+- [Run locally on Windows](#run-locally-on-windows)
+- [Try an example](#try-an-example)
+- [How it works](#how-it-works)
+- [Development and API](#development)
 
----
+## Run locally on Windows
 
-## What This Project Does
+### 1. Install the prerequisites
 
-| Feature | Description |
-|---|---|
-| **3 Search Algorithms** | HNSW, KD-Tree, Brute Force — run all three and compare speed |
-| **3 Distance Metrics** | Cosine similarity, Euclidean distance, Manhattan distance |
-| **16D Demo Vectors** | 64 starter vectors across 4 categories (CS, Math, Food, Sports) |
-| **2D PCA Scatter Plot** | Live visualization of semantic space — watch clusters form |
-| **Real Document Embedding** | Paste any text → Ollama embeds it with `nomic-embed-text` (768D) |
-| **RAG Pipeline** | Ask questions about your documents → HNSW retrieves context → local LLM answers |
-| **Full REST API** | CRUD endpoints: insert, delete, search, benchmark, hnsw-info |
-
----
-
-## How It Works
-
-```
-Your Text
-    │
-    ▼
-Ollama (nomic-embed-text)          ← converts text to a 768-dimensional vector
-    │
-    ▼
-HNSW Index (C++)                   ← indexes the vector in a multilayer graph
-    │
-    ▼
-Semantic Search                    ← finds nearest neighbors in vector space
-    │
-    ▼
-Ollama (llama3.2)                  ← reads retrieved chunks, generates an answer
-    │
-    ▼
-Answer
-```
-
-**HNSW (Hierarchical Navigable Small World)** is the same algorithm used by Pinecone, Weaviate, Chroma, and Milvus. It builds a multilayer graph where each layer is progressively sparser — searches start at the top layer and zoom in, achieving O(log N) complexity instead of O(N) for brute force.
-
----
-
-## Prerequisites
-
-Install the following tools on Windows:
-
-1. **MSYS2** (gives you g++ compiler)
-2. **Git**
-3. **Ollama** (for document embeddings and AI answers)
-4. **Node.js 22 LTS or newer** with npm (for building the Next.js frontend)
-
----
-
-## Step-by-Step Setup (Windows)
-
-### Step 1 — Install MSYS2 (C++ Compiler)
-
-1. Go to **https://www.msys2.org** and download the installer
-2. Run the installer, keep default path (`C:\msys64`)
-3. After install, open **MSYS2 UCRT64** from Start Menu (the orange icon)
-4. Run these commands inside the MSYS2 terminal:
+- Install [Git for Windows](https://git-scm.com/download/win) and [Node.js 22 or newer](https://nodejs.org/en/download). Node.js includes npm.
+- Install [MSYS2](https://www.msys2.org/). Open **MSYS2 UCRT64** from the Start menu and run:
 
 ```bash
 pacman -Syu
 ```
-*(Close and reopen the terminal if it asks you to)*
+
+If MSYS2 asks you to close the terminal, reopen **MSYS2 UCRT64** and run the update again. Then install the compiler and SQLite:
 
 ```bash
-pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-sqlite3
+pacman -S --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-sqlite3
 ```
 
-5. Add g++ to your Windows PATH:
-   - Press `Win + R`, type `sysdm.cpl`, press Enter
-   - Click **Advanced** → **Environment Variables**
-   - Under **System variables**, find **Path**, click **Edit**
-   - Click **New** and add: `C:\msys64\ucrt64\bin`
-   - Click OK on all windows
-   - **Open a new PowerShell** and verify:
-   ```
-   g++ --version
-   ```
-   You should see something like `g++ (GCC) 15.x.x`
+Add `C:\msys64\ucrt64\bin` to your Windows user **Path**, adjusting it if you installed MSYS2 elsewhere. Open a new **PowerShell** window and check the tools:
 
----
-
-### Step 2 — Install Git
-
-1. Go to **https://git-scm.com/download/win** and download Git for Windows
-2. Run the installer with default settings
-3. Verify in PowerShell:
-```
+```powershell
 git --version
+node --version
+npm.cmd --version
+g++ --version
 ```
 
----
+- Install [Ollama for Windows](https://ollama.com/download/windows) if you want to upload documents, search their contents, or use Ask AI. The vector explorer and library browsing work with Ollama offline.
 
-### Step 3 — Install Ollama (Local AI Models)
+### 2. Clone and build
 
-1. Go to **https://ollama.com** and click **Download for Windows**
-2. Run the installer
-3. Ollama starts automatically in the system tray
-4. Open **PowerShell** and pull the two required models:
+Run these commands in PowerShell:
+
+```powershell
+git clone https://github.com/vibhas-vee-99/Singularity.git
+cd Singularity
+npm.cmd ci
+npm.cmd run build
+g++ -std=c++17 -O2 main.cpp -o db.exe -lsqlite3 -lws2_32
+```
+
+The frontend build creates `out/`. The C++ server serves those files and the API on the same port.
+
+### 3. Start Singularity
+
+Run this from the repository root and leave the terminal open:
+
+```powershell
+.\db.exe 8084 127.0.0.1
+```
+
+Open [Singularity in your browser](http://127.0.0.1:8084/#explorer). To stop the server, press **Ctrl+C** in the terminal.
+
+### 4. Set up document search and Ask AI
+
+Start Ollama from the Windows Start menu, or click **Start Ollama** in Singularity's footer if it shows **Ollama offline**. If you use the command line, `ollama serve` starts the service when it is offline.
+
+In a second PowerShell window, download the models once:
 
 ```powershell
 ollama pull nomic-embed-text
-```
-*(~274 MB — this is the embedding model)*
-
-```powershell
 ollama pull llama3.2
-```
-*(~2 GB — this is the language model)*
-
-5. Verify Ollama is running:
-```powershell
 ollama list
 ```
-You should see both models listed.
 
-> **Minimum specs for Ollama:** 8GB RAM recommended. The models will use ~3GB total.
+`nomic-embed-text` powers uploads and document search. `llama3.2` generates answers in Ask AI.
 
----
+## Try an example
 
-### Step 4 — Clone the Repository
+1. Open **Documents**, set the title to **Observatory notes**, and paste this text: “Juniper Station measures nighttime light pollution. Its team records sky brightness every ten minutes from sunset to sunrise.”
+2. Click **Add document**. The saved passage appears under **Stored chunks**.
+3. Open **Explorer → Document search** and search for **What does Juniper Station measure?** Select the matching document dot to inspect the passage and its cosine distance.
+4. Open **Ask AI** and ask the same question. Expand the source to see the excerpt supplied to the model.
 
-Open **PowerShell** and run:
+## Use the app
+
+| View | What you can do |
+| --- | --- |
+| **Documents** | Paste text or upload TXT, Markdown, CSV, TSV, DOCX, or a PDF with selectable text. Click **Add document** to index it. **Stored chunks** lists the passages you have saved, with a title and text preview for each. |
+| **Explorer → Document search** | Ask a question to find relevant passages. The graph links your query to matching documents. Click a document dot to see its passages and cosine distances. Smaller distances indicate closer matches. |
+| **Explorer → Vector index** | View your indexed vectors in a 2D PCA plot. Compare HNSW, KD-Tree, and brute force using the vector search controls. **Search quality** measures how closely HNSW results match exact search. |
+| **Ask AI** | Generate an answer from retrieved passages. Expand a source to read the excerpt the model received. |
+
+The upload form supports DOCX and PDF files up to 128 MiB. Scanned PDFs need OCR before import. Keep the tab open until indexing finishes.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A["Next.js workspace"] -->|Text chunks or query| B["C++ engine"]
+    B -->|Embed text| C["Ollama"]
+    B <-->|Store or retrieve passages| D["SQLite"]
+    B -->|Question and retrieved passages| C
+    B -->|Matches, sources, or answer| A
+```
+
+The browser extracts text from uploaded files and sends chunks in batches. The engine commits an import to SQLite once all chunks have been embedded. During search, the engine embeds the question and ranks passages by cosine distance. Ask AI then builds a context budget and sends the selected excerpts to the generation model.
+
+The vector explorer projects vectors to two dimensions for display. Its **Search quality** report uses brute-force results as the baseline for HNSW recall, so you can see how changing the search breadth affects both recall and latency.
+
+## Where your data goes
+
+Singularity saves extracted text, document titles, embeddings, and index records in `data/singularity.sqlite3` in the repository. The original files stay where you selected them from. Ollama runs on your machine, and the app sends embedding and generation requests to `127.0.0.1:11434`. The database is ignored by Git, so each clone starts with its own local library.
+
+Start Singularity from the same repository folder to reopen your database. You can also pass a database path explicitly:
 
 ```powershell
-git clone https://github.com/YOUR_USERNAME/VectorDB.git
-cd VectorDB
+.\db.exe 8084 127.0.0.1 .\data\singularity.sqlite3
 ```
 
-*(Replace `YOUR_USERNAME` with the actual GitHub username)*
+## Troubleshooting
 
----
+| Problem | What to check |
+| --- | --- |
+| PowerShell cannot find `g++` | Check the MSYS2 UCRT64 installation and your **Path**. Open a new PowerShell session after editing it. |
+| The browser cannot connect | Keep the `db.exe` terminal open and use the port printed at startup. If port 8084 is busy, run `.\db.exe 8085 127.0.0.1` and use port 8085 in the browser. |
+| The browser shows the original UI | Run `npm.cmd run build` and start the engine from the repository root so it can load `out/`. |
+| **Engine online** and **Ollama offline** | The C++ server is running. Start Ollama separately for document search, uploads, and Ask AI. |
+| Ollama is online but a model is missing | Run `ollama list` and pull the missing model using the commands above. |
 
-### Step 5 — Compile the C++ Server
+## Development
 
-Inside the `VectorDB` folder, run:
+Start the engine at the port the Next.js development server expects:
 
 ```powershell
-g++ -std=c++17 -O2 main.cpp -o db -lsqlite3 -lws2_32
+.\db.exe 8080 127.0.0.1
 ```
 
-This produces `db.exe`. It takes about 10–20 seconds.
+In a second PowerShell window, run `npm.cmd run dev` and open [the Next.js development server](http://localhost:3000). For a different engine port, set `$env:NEXT_PUBLIC_VECTOR_API = 'http://127.0.0.1:8084'` before running the dev server. Leave that variable unset for the production build, where the engine serves the frontend and API together.
 
-> **Troubleshooting:**
-> - `g++: command not found` → MSYS2 not in PATH, redo Step 1 point 5
-> - `undefined reference to WSA...` → missing `-lws2_32` flag, add it
-> - Takes too long? Remove `-O2` for faster (but slower executable) compile
+- [main.cpp](main.cpp) contains the HTTP routes and engine startup.
+- [engine/](engine/) contains search algorithms, SQLite storage, and Ollama integration.
+- [app/](app/), [components/](components/), and [lib/](lib/) contain the web interface, API client, document parsing, and PCA projection.
 
----
+Run the engine integration checks against a disposable database with `python tests/engine_smoke.py .\db.exe`. Add `--ollama` to exercise embedding, retrieval, and answer generation with the installed models.
 
-### Build the Next.js frontend
+### Search and storage settings
 
-Run these commands in the repository root before starting the C++ server. The build writes the production frontend to `out/`. The server serves those files and the vector API on the same port. It falls back to the original `index.html` if the export is absent.
+- The vector index seeds 64 example vectors across four categories. It supports cosine, Euclidean, and Manhattan distances. Search benchmarks report recall against exact search and measure query latency.
+- Document import stores up to 250 words and 1,800 UTF-8 bytes per chunk, with up to 30 words of overlap. The library shows 50 chunks per page. Above 4,096 stored chunks, document retrieval scans SQLite vectors to bound RAM use.
+- Ask AI defaults to eight candidate chunks and a requested context window of 16,384 tokens. To raise the engine's context limit, set `$env:SINGULARITY_CONTEXT = '32768'` before starting it. The engine accepts 2,048 to 131,072 tokens. The usable window depends on the model and available memory.
+
+### HTTP API
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| GET | `/status` | Ollama availability and model settings |
+| GET | `/items`, `/hnsw-info`, `/stats` | Indexed vectors and engine statistics |
+| GET | `/search`, `/benchmark` | Vector search and recall measurements |
+| POST | `/benchmark/suite` | Compare search quality over several queries |
+| POST | `/insert`, `/insert/batch` | Add vectors, with up to 1,024 items per batch |
+| DELETE | `/delete/:id` | Remove a vector |
+| POST | `/doc/insert` | Index text from a single JSON request |
+| GET | `/doc/list?limit=50` | List stored chunks and previews |
+| DELETE | `/doc/delete/:id` | Remove a stored chunk |
+| POST | `/doc/search` | Retrieve passages for a question |
+| POST | `/doc/ask` | Retrieve passages and generate an answer |
+
+To retrieve passages with the engine running on port 8084:
 
 ```powershell
-npm.cmd ci
-npm.cmd run build
+Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:8084/doc/search' `
+  -ContentType 'application/json' `
+  -Body (@{ question = 'What is dynamic programming?'; k = 3 } | ConvertTo-Json)
 ```
 
-For live editing, start the C++ server and run `npm.cmd run dev` in a second terminal. Open http://localhost:3000. Development requests go to http://127.0.0.1:8080 by default. To use another backend during development, set `$env:NEXT_PUBLIC_VECTOR_API = 'http://127.0.0.1:8081'` before starting Next.js. Leave this variable unset for a same-origin production build.
-
-### Step 6 — Run Everything
-
-**Terminal 1** — Start Ollama (if not already running):
-```powershell
-ollama serve
-```
-*(If Ollama is already in the system tray, skip this)*
-
-**Terminal 2** — Start the VectorDB server:
-```powershell
-./db
-```
-
-For a different port and a loopback-only listener, run `.\db.exe 8082 127.0.0.1` and open http://127.0.0.1:8082. Run the executable from the repository root so it can find the exported frontend.
-
-The startup line prints the selected port, database path and context limit.
-
-**Open your browser** and go to:
-```
-http://localhost:8080
-```
-
----
-
-## Using the application
-
-- **Explorer** opens with a live example query. Change the query, algorithm, distance metric or neighbor count and press Enter to search. Select any match, point or collection record to inspect its description and embedding. Drag the map to pan, use its zoom controls, or toggle HNSW graph links.
-- **Add vector** inserts a 16-dimensional demo vector. A record’s detail dialog also supports deletion. Open **Index diagnostics** to benchmark the current query, inspect HNSW layers and view the query embedding.
-- **Documents** embeds text through Ollama and lists its stored chunks. Each indexed document also gets a 16-dimensional preview on the explorer map.
-- **Ask AI** retrieves the requested number of chunks and sends them to the local model. Expand a retrieved source to read the underlying text.
-
----
-
-## Database and model settings
-
-The first launch seeds 64 illustrative 16-dimensional vectors across four categories. The engine stores vectors, document text, embeddings and IDs in `data/singularity.sqlite3`. Restart from the same working directory to reopen it. To choose a database explicitly, run:
-
-```powershell
-.\db.exe 8083 127.0.0.1 D:\Projects\Singularity\data\singularity.sqlite3
-```
-
-The previous engine kept data only in its running process. A new SQLite file starts with the demo collection. Database files are ignored by Git. Search indexes are rebuilt in RAM on first use after a restart. The explorer loads the collection and graph into the browser, so available memory and rendering time still matter for large indexes.
-
-Use `POST /insert/batch` with `{"items":[...]}` to add up to 1,024 vectors in one transaction. Each item has the same fields as `POST /insert`. A failed batch commits zero rows. Document indexing embeds overlapping 250-word chunks in batches of up to 16, then commits all chunks and the optional 16-dimensional map preview together.
-
-Ask AI defaults to eight candidate chunks and a requested **16,384-token window**. The controls can request up to 32 chunks and select a smaller window per question. To configure the default and maximum window for this engine process:
-
-```powershell
-$env:SINGULARITY_CONTEXT = '32768'
-.\db.exe 8083 127.0.0.1
-```
-
-The engine accepts 2,048–131,072 tokens. The usable window depends on the Ollama model and available memory. The prompt builder budgets conservatively by UTF-8 bytes, reserves space for the model template and up to 1,024 generated tokens, and returns only the excerpts actually sent. The response includes Ollama's reported prompt and answer token counts.
-
-The moon/sun control in the header changes the frontend theme. It follows the system preference until you choose a theme, then remembers your choice in this browser.
-
-To run the integration checks against a disposable SQLite database, use `python tests/engine_smoke.py .\db.exe`. Add `--ollama` to exercise actual embedding, source retrieval and generation with the installed local models.
-
-## REST API Reference
-
-The server exposes a full REST API at `http://localhost:8080`.
-
-### Demo Vector Endpoints
-
-| Method | Endpoint | Description |
-|---|---|---|
-| `GET` | `/search?v=f1,f2,...&k=5&metric=cosine&algo=hnsw` | K-NN search |
-| `POST` | `/insert` | Insert a demo vector |
-| `DELETE` | `/delete/:id` | Delete by ID |
-| `GET` | `/items` | List all demo vectors |
-| `GET` | `/benchmark?v=...&k=5&metric=cosine` | Compare all 3 algorithms |
-| `GET` | `/hnsw-info` | HNSW graph structure and layer stats |
-| `GET` | `/stats` | Database statistics |
-
-### Document & RAG Endpoints
-
-| Method | Endpoint | Body | Description |
-|---|---|---|---|
-| `POST` | `/doc/insert` | `{"title":"...","text":"..."}` | Embed and store document |
-| `GET` | `/doc/list` | — | List all stored documents |
-| `DELETE` | `/doc/delete/:id` | — | Delete document chunk |
-| `POST` | `/doc/ask` | `{"question":"...","k":8,"contextWindow":16384}` | RAG: retrieve + generate |
-| `GET` | `/status` | — | Ollama status and model info |
-
-### Example: Search via curl
-
-```powershell
-curl "http://localhost:8080/search?v=0.9,0.8,0.7,0.6,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1&k=3&metric=cosine&algo=hnsw"
-```
-
-### Example: Ask a question via curl
-
-```powershell
-curl -X POST http://localhost:8080/doc/ask `
-  -H "Content-Type: application/json" `
-  -d '{"question":"What is dynamic programming?","k":3}'
-```
-
----
-
-## Project Structure
-
-```
-VectorDB/
-├── main.cpp        ← HTTP routes, configuration and engine startup
-├── engine/         ← SQLite storage, search indexes, seed data and Ollama integration
-├── vendor/         ← Pinned nlohmann/json header
-├── httplib.h       ← Single-header HTTP server library (cpp-httplib)
-├── app/            ← Next.js entry point, layout and workspace styles
-├── components/     ← Map, search, library and AI views
-├── lib/            ← API client, demo embeddings and PCA
-├── index.html      ← Original standalone frontend
-└── README.md       ← This file
-```
-
-## Algorithm Deep Dive
-
-### HNSW (Hierarchical Navigable Small World)
-
-Nodes are inserted into a multilayer graph. Each node randomly gets assigned a maximum layer. Layer 0 has all nodes with many connections; higher layers have fewer nodes (exponentially fewer) with longer-range connections.
-
-**Insert:** Start at the top layer, greedily find the nearest node, drop a layer, repeat. At each layer from your assigned max down to 0, run a beam search (ef_construction=200) and connect to the M nearest neighbors bidirectionally.
-
-**Search:** Same greedy descent from top layer. At layer 0, expand to ef nearest candidates using a priority queue.
-
-**Why it's fast:** The upper layers act like a highway — you quickly get to the right neighborhood, then zoom in at layer 0.
-
-### KD-Tree (K-Dimensional Tree)
-
-Binary space partitioning. Each node splits space along one dimension (cycling through all dimensions). Search prunes entire subtrees when the closest possible point in that subtree can't beat the current best — the "ball within hyperslab" check.
-
-**Weakness:** Degrades with high dimensions (curse of dimensionality). Works well for ≤20D, becomes close to brute force at 768D.
-
-### Why HNSW Wins at High Dimensions
-
-KD-Tree pruning relies on axis-aligned distance bounds. In high dimensions, almost all the space is near the boundary of the hypersphere — no subtrees get pruned. HNSW's graph-based approach doesn't have this problem.
-
----
-
-## Common Issues
-
-| Problem | Fix |
-|---|---|
-| `Ollama: OFFLINE` in header | Run `ollama serve` in a terminal |
-| Embedding takes forever | Ollama is downloading the model on first use, wait 2 min |
-| `g++: command not found` | Add `C:\msys64\ucrt64\bin` to Windows PATH |
-| Port 8080 already in use | Kill the process: `netstat -ano \| findstr 8080` then `taskkill /PID <pid> /F` |
-| LLM answer is slow | Normal — llama3.2 takes 10–30s on a laptop CPU. Use llama3.2:1b for faster answers |
-
-### Use a Smaller/Faster LLM
-
-If llama3.2 is too slow on your laptop, switch to the 1B model:
-
-```powershell
-ollama pull llama3.2:1b
-```
-
-Then change the `genModel` value in [the Ollama client](engine/rag.hpp).
-```cpp
-const std::string embedModel = "nomic-embed-text", genModel = "llama3.2:1b";
-```
-Recompile and restart.
-
----
+The single-request `/doc/insert` endpoint accepts up to 8 MiB of JSON. For larger documents, use the Documents form or the staged API at `/doc/import/{token}`, where the token is 32 lowercase hexadecimal digits. Send POST requests to `/begin`, `/batch`, and `/finish` under that URL. Each batch sends `offset` and `texts`. Use the returned chunk count as the next offset. The final request sends `chunks`, `title`, and a 16-dimensional `previewEmbedding`. DELETE the import URL to discard an unfinished import.
 
 ## License
 
-MIT — use this however you want.
+MIT.

@@ -60,6 +60,8 @@ struct Source {
     int id;
     std::string title, text;
     float distance;
+    int previewId;
+    std::string documentTitle;
 };
 
 class Database {
@@ -96,6 +98,15 @@ class Database {
             throw std::runtime_error("Cannot open database: " + path);
         sqlite3_busy_timeout(raw, 10000);
         exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;");
+        // Temporary tables belong to this engine connection and disappear on exit.
+        exec(R"sql(
+            PRAGMA temp_store=FILE;
+            CREATE TEMP TABLE imports(token TEXT PRIMARY KEY, count INTEGER DEFAULT 0,
+                dims INTEGER DEFAULT 0, preview INTEGER DEFAULT 0, touched INTEGER NOT NULL);
+            CREATE TEMP TABLE import_parts(token TEXT REFERENCES imports ON DELETE CASCADE,
+                pos INTEGER, text TEXT NOT NULL, embedding BLOB NOT NULL, PRIMARY KEY(token,pos))
+                WITHOUT ROWID;
+        )sql");
         exec("BEGIN IMMEDIATE");
         try {
             exec(R"sql(
@@ -146,6 +157,74 @@ class Database {
     int vectorCount() { return scalar("SELECT count(*) FROM vectors"); }
     int chunkCount() { return scalar("SELECT count(*) FROM chunks"); }
     int docDims() { return scalar("SELECT length(embedding)/4 FROM chunks LIMIT 1"); }
+    void beginImport(const std::string &token) {
+        exec("DELETE FROM imports WHERE touched < unixepoch()-86400");
+        Statement s(db_.get(), "INSERT OR IGNORE INTO imports(token,touched) VALUES(?,unixepoch())");
+        s.bind(1, token);
+        s.step();
+    }
+    void discardImport(const std::string &token) {
+        Statement s(db_.get(), "DELETE FROM imports WHERE token=? AND preview=0");
+        s.bind(1, token);
+        s.step();
+    }
+    struct ImportState { int count, dims, preview; };
+    ImportState importState(const std::string &token) {
+        Statement s(db_.get(), "SELECT count,dims,preview FROM imports WHERE token=?");
+        s.bind(1, token);
+        if (!s.step()) throw std::invalid_argument("Import expired. Start the document again.");
+        return {s.integer(0), s.integer(1), s.integer(2)};
+    }
+    int appendImport(const std::string &token, int offset, const std::vector<std::string> &texts,
+                     const std::vector<Embedding> &embeddings) {
+        auto state = importState(token);
+        if (state.preview || state.count != offset)
+            throw std::invalid_argument("Unexpected import offset");
+        int dims = state.dims ? state.dims : int(embeddings.front().size());
+        for (size_t i = 0; i < texts.size(); ++i) {
+            if (int(embeddings[i].size()) != dims)
+                throw std::invalid_argument("Document embedding dimensions changed");
+            Statement row(db_.get(), "INSERT INTO import_parts VALUES(?,?,?,?)");
+            row.bind(1, token);
+            row.bind(2, ++state.count);
+            row.bind(3, texts[i]);
+            row.bind(4, embeddings[i]);
+            row.step();
+        }
+        Statement s(db_.get(), "UPDATE imports SET count=?,dims=?,touched=unixepoch() WHERE token=?");
+        s.bind(1, state.count);
+        s.bind(2, dims);
+        s.bind(3, token);
+        s.step();
+        return state.count;
+    }
+    ImportState finishImport(const std::string &token, int expected, const std::string &title,
+                             const Embedding &preview) {
+        auto state = importState(token);
+        if (expected != state.count) throw std::invalid_argument("Incomplete document");
+        if (state.preview) return state;
+        int dims = docDims();
+        if (dims && dims != state.dims)
+            throw std::invalid_argument("Document embedding dimensions changed");
+        state.preview = insertVector(title, "doc", preview);
+        Statement copy(db_.get(), R"sql(INSERT INTO chunks(title,text,embedding,preview_id)
+            SELECT ? || CASE WHEN ?=1 THEN '' ELSE printf(' [%d/%d]',pos,?) END,text,embedding,?
+            FROM import_parts WHERE token=? ORDER BY pos)sql");
+        copy.bind(1, title);
+        copy.bind(2, expected);
+        copy.bind(3, expected);
+        copy.bind(4, state.preview);
+        copy.bind(5, token);
+        copy.step();
+        Statement clear(db_.get(), "DELETE FROM import_parts WHERE token=?");
+        clear.bind(1, token);
+        clear.step();
+        Statement done(db_.get(), "UPDATE imports SET preview=?,touched=unixepoch() WHERE token=?");
+        done.bind(1, state.preview);
+        done.bind(2, token);
+        done.step();
+        return state;
+    }
     std::vector<int> insertChunks(const std::vector<Chunk> &chunks, int previewId) {
         int dims = docDims();
         if (!dims)
@@ -195,22 +274,45 @@ class Database {
         return index;
     }
     std::vector<Source> retrieve(const Embedding &q, int k) {
-        auto matches = index(true).find(q, k, "hnsw", cosine);
+        std::vector<Match> matches;
+        if (chunkCount() <= 4096) {
+            matches = index(true).find(q, k, "hnsw", cosine);
+        } else {
+            // Keep RAM bounded for large libraries by scanning SQLite for the nearest k.
+            if (docs_.lastId()) docs_ = SearchIndex{};
+            Statement rows(db_.get(), "SELECT id,embedding FROM chunks");
+            std::priority_queue<Match> best;
+            while (rows.step()) {
+                auto v = rows.embedding(1);
+                if (v.size() != q.size())
+                    throw std::invalid_argument("Embedding dimensions differ from the stored index");
+                best.emplace(cosine(q, v), rows.integer(0));
+                if (int(best.size()) > k) best.pop();
+            }
+            while (!best.empty()) {
+                matches.push_back(best.top());
+                best.pop();
+            }
+            std::reverse(matches.begin(), matches.end());
+        }
         std::vector<Source> out;
         for (auto [distance, id] : matches) {
             if (distance > .7f)
                 break;
-            Statement s(db_.get(), "SELECT title,text FROM chunks WHERE id=?");
+            Statement s(db_.get(), "SELECT c.title,c.text,c.preview_id,COALESCE(v.metadata,c.title) "
+                                   "FROM chunks c LEFT JOIN vectors v ON v.id=c.preview_id WHERE c.id=?");
             s.bind(1, id);
             if (s.step())
-                out.push_back({id, s.text(0), s.text(1), distance});
+                out.push_back({id, s.text(0), s.text(1), distance, s.integer(2), s.text(3)});
         }
         return out;
     }
-    template <class Fn> void listDocs(Fn emit) {
+    template <class Fn> void listDocs(Fn emit, int limit = -1, int before = 0) {
         Statement s(db_.get(),
                     "SELECT id,title,substr(text,1,121),length(trim(text))-length(replace(trim(text),' "
-                    "',''))+1 FROM chunks ORDER BY id DESC");
+                    "',''))+1 FROM chunks WHERE id <= ? ORDER BY id DESC LIMIT ?");
+        s.bind(1, before ? before - 1 : std::numeric_limits<int>::max());
+        s.bind(2, limit);
         while (s.step())
             emit(s.integer(0), s.text(1), s.text(2), s.integer(3));
     }

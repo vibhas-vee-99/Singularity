@@ -76,8 +76,8 @@ class Ollama {
     std::vector<Chunk> prepare(const std::string &title, const std::string &text) const {
         auto chunks = splitChunks(text);
         std::vector<Chunk> prepared;
-        for (size_t start = 0; start < chunks.size(); start += 16) {
-            size_t end = std::min(start + 16, chunks.size());
+        for (size_t start = 0; start < chunks.size(); start += 4) {
+            size_t end = std::min(start + 4, chunks.size());
             auto embeddings = embed({chunks.begin() + start, chunks.begin() + end});
             for (size_t i = start; i < end; ++i) {
                 std::string name = title;
@@ -132,6 +132,7 @@ inline Prompt buildPrompt(const std::string &question, const std::vector<Source>
             continue;
         prompt.text += label + excerpt + "\n\n";
         prompt.sources.push_back({{"id", source.id},
+                                  {"previewId", source.previewId}, {"documentTitle", source.documentTitle},
                                   {"title", source.title},
                                   {"distance", source.distance},
                                   {"text", excerpt},

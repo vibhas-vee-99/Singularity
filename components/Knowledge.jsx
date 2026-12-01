@@ -11,7 +11,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { post, request } from '../lib/api';
-import { embed } from '../lib/vectors';
+import { documentTypes, importDocument, previewDocument } from '../lib/document-import';
 
 function ModelStatus({ status }) {
   return (
@@ -32,19 +32,37 @@ export function Documents({ visible, status, refreshIndex }) {
   const [message, setMessage] = useState(''),
     [listError, setListError] = useState('');
   const [deleting, setDeleting] = useState(null);
+  const [file, setFile] = useState(null);
+  const [preview, setPreview] = useState('');
+  const [previewing, setPreviewing] = useState(false);
+  async function showPreview() {
+    setPreviewing(true);
+    setMessage('');
+    try {
+      setPreview(await previewDocument(file));
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setPreviewing(false);
+    }
+  }
+  const [cursors, setCursors] = useState([0]);
+  const cursor = cursors[cursors.length - 1];
+  const [hasNext, setHasNext] = useState(false);
   const sequence = useRef(0);
   const load = useCallback(async () => {
     const id = ++sequence.current;
     try {
-      const list = await request('/doc/list');
+      const list = await request('/doc/list?limit=51' + (cursor ? '&before=' + cursor : ''));
       if (id === sequence.current) {
-        setDocs(list);
+        setDocs(list.slice(0, 50));
+        setHasNext(list.length > 50);
         setListError('');
       }
     } catch (e) {
       if (id === sequence.current) setListError(e.message);
     }
-  }, []);
+  }, [cursor]);
   useEffect(() => {
     if (visible) load();
   }, [visible, load]);
@@ -53,30 +71,27 @@ export function Documents({ visible, status, refreshIndex }) {
     event.preventDefault();
     const form = event.currentTarget,
       values = new FormData(form);
-    const title = values.get('title').trim(),
-      text = values.get('text').trim();
-    if (!title || !text) {
-      setMessage('Enter a title and document text.');
+    const title = values.get('title').trim() || file?.name,
+      text = values.get('text') || '';
+    if (!title || (!file && !text.trim())) {
+      setMessage('Enter a title and paste text, or choose a document.');
       return;
     }
     setBusy(true);
-    setMessage('');
+    setMessage('Preparing document…');
     try {
-      const previewEmbedding = embed(title + ' ' + text);
-      const data = await post('/doc/insert', { title, text, previewEmbedding });
-      let message = 'Indexed ' + data.chunks + ' chunk(s) with ' + data.dims + ' dimensions.';
+      const data = await importDocument(file, text, title, setMessage);
+      let message =
+        'Indexed ' + data.chunks.toLocaleString() + ' chunks with ' + data.dims + ' dimensions.';
       try {
-        if (data.previewId == null)
-          await post('/insert', {
-            metadata: title,
-            category: 'doc',
-            embedding: previewEmbedding,
-          });
         await refreshIndex();
       } catch {
-        message += ' The map preview could not be added.';
+        message += ' Refresh the explorer to see its preview.';
       }
       form.reset();
+      setFile(null);
+      setPreview('');
+      setCursors([0]);
       setMessage(message);
     } catch (e) {
       setMessage(e.message);
@@ -111,26 +126,67 @@ export function Documents({ visible, status, refreshIndex }) {
           <div className="card-head">
             <h2>
               <FilePlus2 />
-              Index a document
+              Add document
             </h2>
           </div>
           <form className="form-stack" onSubmit={insert}>
             <label>
               Document title
-              <input name="title" required placeholder="Operating systems notes" />
-            </label>
-            <label>
-              Document text
-              <textarea
-                name="text"
-                required
-                rows={9}
-                placeholder="Paste the text you want to index…"
+              <input
+                name="title"
+                disabled={busy}
+                required={!file}
+                placeholder={file?.name || 'Operating systems notes'}
               />
             </label>
+            <label>
+              Choose a document
+              <input
+                type="file"
+                accept={documentTypes}
+                disabled={busy || previewing}
+                onChange={(e) => {
+                  setFile(e.target.files?.[0] || null);
+                  setPreview('');
+                  setMessage('');
+                }}
+              />
+            </label>
+            <p className="hint">
+              Word (.docx) and PDF up to 128 MiB, or UTF-8 TXT, Markdown, CSV and TSV. Scanned pages
+              need OCR first.
+            </p>
+            {file && (
+              <button
+                type="button"
+                className="button"
+                disabled={busy || previewing}
+                onClick={showPreview}
+              >
+                {previewing ? 'Extracting…' : 'Preview extracted text'}
+              </button>
+            )}
+            {preview && (
+              <label>
+                Extracted text preview
+                <textarea rows={5} value={preview} readOnly />
+              </label>
+            )}
+            {!file && (
+              <label>
+                Document text
+                <textarea
+                  name="text"
+                  disabled={busy}
+                  required
+                  rows={9}
+                  placeholder="Paste the text you want to index…"
+                />
+              </label>
+            )}
             <ModelStatus status={status} />
-            <button disabled={busy} className="button primary">
-              {busy ? 'Embedding…' : 'Embed document'}
+            <button disabled={busy || previewing} className="button primary">
+              {busy ? 'Indexing…' : 'Add document'}
               <ArrowRight size={16} />
             </button>
             {message && (
@@ -181,6 +237,25 @@ export function Documents({ visible, status, refreshIndex }) {
               <h3>{docs ? 'Your library is empty' : 'Loading library…'}</h3>
               <p>Add a document to see its indexed chunks here.</p>
             </div>
+          )}
+          {(cursors.length > 1 || hasNext) && (
+            <nav className="card-head" aria-label="Stored chunk pages">
+              <button
+                className="button"
+                disabled={cursors.length === 1}
+                onClick={() => setCursors((previous) => previous.slice(0, -1))}
+              >
+                Previous
+              </button>
+              <span>Page {cursors.length}</span>
+              <button
+                className="button"
+                disabled={!hasNext || !docs?.length}
+                onClick={() => setCursors((previous) => [...previous, docs[docs.length - 1].id])}
+              >
+                Next
+              </button>
+            </nav>
           )}
         </section>
       </div>
@@ -314,6 +389,13 @@ export function Assistant({ status, onAnswer }) {
                   </span>
                 )}
                 <p>{answer.answer}</p>
+                <a
+                  className="source-map-link"
+                  href="#explorer"
+                  onClick={() => onAnswer(question, answer.contexts)}
+                >
+                  View query and sources on the map
+                </a>
                 <h3>
                   <Layers3 size={16} />
                   Retrieved sources ({answer.contexts.length})

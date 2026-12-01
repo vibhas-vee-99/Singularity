@@ -8,6 +8,7 @@ a.out
 .next/
 node_modules/
 out/
+public/pdfjs/
 .env.local
 data/
 *.sqlite3

@@ -114,20 +114,22 @@ class SearchIndex {
         graph_.insert(it->second, cosine);
         treeDirty_ = true;
     }
-    std::vector<Match> find(const Embedding &q, int k, const std::string &algorithm, DistFn dist) {
+    void prepareTree() {
+        if (!treeDirty_) return;
+        tree_.clear();
+        for (auto &entry : rows_) tree_.push_back(&entry.second);
+        balance(0, int(tree_.size()), 0);
+        treeDirty_ = false;
+    }
+    std::vector<Match> find(const Embedding &q, int k, const std::string &algorithm, DistFn dist,
+                            int efSearch = 64) {
         if (!rows_.empty() && rows_.begin()->second.emb.size() != q.size())
             throw std::invalid_argument("Embedding dimensions differ from the stored index");
         if (algorithm == "hnsw")
-            return graph_.knn(q, k, std::max(64, k), dist);
+            return graph_.knn(q, k, std::max(efSearch, k), dist);
         Heap best;
         if (algorithm == "kdtree") {
-            if (treeDirty_) {
-                tree_.clear();
-                for (auto &entry : rows_)
-                    tree_.push_back(&entry.second);
-                balance(0, int(tree_.size()), 0);
-                treeDirty_ = false;
-            }
+            prepareTree();
             visit(0, int(tree_.size()), 0, q, k, dist, best);
         } else if (algorithm == "bruteforce") {
             for (const auto &entry : rows_)
