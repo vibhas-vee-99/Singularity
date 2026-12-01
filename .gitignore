@@ -5,6 +5,15 @@
 a.out
 
 # Build directories
+.next/
+node_modules/
+out/
+public/pdfjs/
+.env.local
+data/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
 build/
 bin/
 
